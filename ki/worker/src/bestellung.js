@@ -5,6 +5,7 @@ import { NACH_SKU } from "./berater.js";
 import BEZUGSQUELLEN from "./bezugsquellen.json" with { type: "json" };
 import VERSAND from "./versandkosten.json" with { type: "json" };
 import { zahlungsZeilen, betrag } from "./bezahlen.js";
+import { PRIVAT, brutto } from "./preise.js";
 
 // Lieferländer aus der Versandtabelle; EU-Ausland nur mit USt-IdNr. (Lieferung ohne deutsche MwSt.)
 const LAENDER = new Map([["Deutschland", { eu: true }], ...VERSAND.europa.laender.map((l) => [l.land, l])]);
@@ -49,6 +50,13 @@ export function pruefen(d) {
   const k = {};
   for (const [feld, max] of Object.entries(FELDER)) k[feld] = String(d[feld] ?? "").trim().slice(0, max);
   if (!k.name) return { fehler: "Bitte einen Namen angeben." };
+  // Privat oder Firma (Lenn, 30.11.2026). Ohne Schalter "privatkunden" verkauft der Shop nur an Firmen wie bisher.
+  k.kundentyp = d.kundentyp === "privat" ? "privat" : "firma";
+  if (k.kundentyp === "privat") {
+    if (!PRIVAT) return { fehler: "Wir verkaufen derzeit nur an Gewerbekunden." };
+    if ((d.land ?? "Deutschland") !== "Deutschland") return { fehler: "Als Privatkunde liefern wir derzeit nur innerhalb Deutschlands." };
+    k.firma = ""; k.ust_id = "";
+  } else if (PRIVAT && d.kundentyp === "firma" && !k.firma) return { fehler: "Bitte den Firmennamen angeben oder „Privatperson“ wählen." };
   // Lieferadresse in einzelnen Feldern; „adresse“ (ein Textfeld) nur noch für alte Seitenstände
   if (k.strasse || k.plz || k.ort) {
     if (!k.strasse || !k.plz || !k.ort) return { fehler: "Bitte Straße, PLZ und Ort der Lieferadresse angeben." };
@@ -79,7 +87,7 @@ export function pruefen(d) {
   const stueck = variante ? variante.preis : p.preis;
   const summe = Math.round(stueck * menge * 100) / 100;
   if (p.mindestwert && summe < p.mindestwert)
-    return { fehler: `Für diesen Artikel gilt ein Mindestbestellwert von ${euro(p.mindestwert)} netto, also ab ${Math.ceil(p.mindestwert / stueck)} Stück.` };
+    return { fehler: `Für diesen Artikel gilt ein Mindestbestellwert von ${k.kundentyp === "privat" ? `${euro(brutto(p.mindestwert))} inkl. MwSt.` : `${euro(p.mindestwert)} netto`}, also ab ${Math.ceil(p.mindestwert / stueck)} Stück.` };
   return { produkt: p, variante, gewaehlt, menge, kunde: k, stueck, summe, zuschlag: mindermenge(p, summe) };
 }
 
@@ -111,12 +119,15 @@ export function mailText(nr, b, quelle, zahlung = null) {
     ...(k.wunsch ? [`Wunsch des Kunden zur Ausführung: ${k.wunsch}`] : []),
     `Kennung: ${kennung}`,
     `Menge: ${menge}`,
+    ...(k.kundentyp === "privat" ? [`Stückpreis brutto (so im Shop angezeigt): ${euro(brutto(stueck))}`] : []),
     `Stückpreis netto: ${euro(stueck)}${p.preis_ab ? " (ab-Preis, günstigste Ausführung der Serie: Ausführung mit dem Kunden klären)" : ""}`,
     `Summe netto: ${euro(summe)} zzgl. MwSt. und Versand`,
+    ...(k.kundentyp === "privat" ? [`Gesamtbetrag Privatkunde: ${euro(betrag(b).gesamt / 100)} brutto inkl. Versand (aus Bruttopreisen gerechnet, so zahlt der Kunde)`] : []),
     ...(b.zuschlag ? [`Mindermengenzuschlag: ${euro(b.zuschlag)} netto (Warenwert unter ${euro(VERSAND.mindermenge.stufen.find((x) => b.summe < x.unter).unter)})`] : []),
     `Versand: ${k.land === "Deutschland" ? `pauschal ${euro(VERSAND.deutschland.pauschal)} netto` : "nach GLS-Tarif je Paketgewicht (siehe Versandkosten)"}`,
     ``,
     `KUNDE`,
+    ...(k.kundentyp === "privat" ? [`PRIVATKUNDE (Verbraucher): 14 Tage Widerrufsrecht ab Erhalt der Ware. Rechnung mit ausgewiesener MwSt.`] : []),
     `Firma: ${k.firma || "-"}`,
     `Name: ${k.name}`,
     `E-Mail: ${k.email}`,
@@ -133,7 +144,7 @@ export function mailText(nr, b, quelle, zahlung = null) {
     ``,
     ...(zahlung ? zahlungsZeilen(zahlung) : (k.zahlart.startsWith("Überweisung")
       ? [`ZAHLUNG: Vorkasse per Überweisung. Der Kunde hat nach der Bestellung unsere Bankverbindung mit Verwendungszweck ${nr} gesehen` +
-         (k.land === "Deutschland" ? `, Betrag ${euro(betrag(b).gesamt / 100)} brutto.` : `, Betrag folgt mit der Auftragsbestätigung (Ausland).`) +
+         (k.land === "Deutschland" ? `, Betrag ${euro(betrag(b).gesamt / 100)} brutto${k.kundentyp === "privat" ? " (Privatkunde, Bruttopreise)" : ""}.` : `, Betrag folgt mit der Auftragsbestätigung (Ausland).`) +
          ` Erst nach Zahlungseingang versenden.`]
       : [`ZAHLUNG: Vorkasse per ${k.zahlart}. Zahlungslink mit der Auftragsbestätigung schicken, erst nach Zahlungseingang versenden.`])),
     ``,
@@ -220,12 +231,21 @@ export function kundenText(nr, b, env, zahlung = null) {
     ...(wahl ? [`Ausführung: ${wahl}`] : []),
     ...(k.wunsch ? [`Ihr Wunsch zur Ausführung: ${k.wunsch}`] : []),
     `Menge: ${menge}`,
+    ...(s.brutto ? [
+      `Stückpreis: ${euro(brutto(stueck))}`,
+      `Warenwert: ${euro(s.ware / 100)}`,
+      ...(s.zuschlag ? [`Mindermengenzuschlag: ${euro(s.zuschlag / 100)}`] : []),
+      `Versand: ${euro(s.versand / 100)}`,
+      `Gesamtbetrag: ${euro(s.gesamt / 100)}`,
+      `Darin enthalten 19 % MwSt.: ${euro(s.mwst / 100)}`,
+    ] : [
     `Stückpreis netto: ${euro(stueck)}`,
     `Warenwert netto: ${euro(summe)}`,
     ...(b.zuschlag ? [`Mindermengenzuschlag netto: ${euro(b.zuschlag)}`] : []),
     ...(de
       ? [`Versand netto: ${euro(s.versand / 100)}`, `MwSt. 19 %: ${euro(s.mwst / 100)}`, `Gesamtbetrag: ${euro(s.gesamt / 100)}`]
       : [`Versand: nach Paketgewicht, den Betrag nennen wir Ihnen mit der Auftragsbestätigung.`]),
+    ]),
     ``,
     `LIEFERADRESSE`,
     ...(k.strasse ? zeilenAdresse({ firma: k.firma, name: k.name, strasse: k.strasse, zusatz: k.zusatz, plz: k.plz, ort: k.ort, land: k.land })
@@ -254,6 +274,7 @@ export function kundenText(nr, b, env, zahlung = null) {
     zahlung
       ? `Wir versenden so schnell wie möglich.`
       : `Dies ist eine automatische Eingangsbestätigung. Verbindlich wird Ihre Bestellung mit unserer Auftragsbestätigung, die wir Ihnen gesondert schicken. Wir versenden nach Zahlungseingang.`,
+    ...(k.kundentyp === "privat" ? [``, WIDERRUF_HINWEIS] : []),
     ``,
     `Fragen? Antworten Sie einfach auf diese Mail.`,
     ``,
@@ -264,6 +285,9 @@ export function kundenText(nr, b, env, zahlung = null) {
   );
   return zeilen.join("\n");
 }
+
+// Verbraucher: Hinweis auf das Widerrufsrecht mit Link auf die Widerrufsbelehrung (Text vom Rechts-Thread)
+const WIDERRUF_HINWEIS = "Als Verbraucher haben Sie ein 14-tägiges Widerrufsrecht. Die Widerrufsbelehrung und das Muster-Widerrufsformular finden Sie unter https://beinundfuss.de/widerruf/";
 
 // HTML-Fassung der Kundenmail (Lenn, 20.11.2026: "hübsch machen"). Nur Tabellen und Inline-Styles, damit Outlook sie sauber zeigt;
 // keine Bilder (Outlook blockiert sie oft), Farben wie im Shop (dunkel #111827, gelb #fece14). Inhalt wie kundenText.
@@ -281,7 +305,15 @@ export function kundenHtml(nr, b, env, zahlung = null) {
   const absatz = (t, extra = "") => `<p style="${SCHRIFT}font-size:15px;line-height:22px;color:#111827;margin:0 0 12px${extra}">${t}</p>`;
   const adresse = (zeilen) => absatz(zeilen.map(H).join("<br>"));
 
-  const preise = [
+  const preise = s.brutto ? [
+    zeile("Menge", `${menge} Stück`),
+    zeile("Stückpreis", euro(brutto(stueck))),
+    zeile("Warenwert", euro(s.ware / 100)),
+    ...(s.zuschlag ? [zeile("Mindermengenzuschlag", euro(s.zuschlag / 100))] : []),
+    zeile("Versand", euro(s.versand / 100)),
+    zeile("Gesamtbetrag", euro(s.gesamt / 100), true),
+    zeile("Darin enthalten 19 % MwSt.", euro(s.mwst / 100)),
+  ].join("") : [
     zeile("Menge", `${menge} Stück`),
     zeile("Stückpreis netto", euro(stueck)),
     zeile("Warenwert netto", euro(summe)),
@@ -340,6 +372,7 @@ export function kundenHtml(nr, b, env, zahlung = null) {
     ueberschrift("ZAHLUNG") + zahlteil +
     `<div style="height:16px;line-height:16px">&nbsp;</div>` +
     absatz(H(schluss), ";font-size:14px;color:#4b5563") +
+    (k.kundentyp === "privat" ? absatz('Als Verbraucher haben Sie ein 14-tägiges Widerrufsrecht. <a href="https://beinundfuss.de/widerruf/" style="color:#111827">Widerrufsbelehrung und Muster-Widerrufsformular</a>', ";font-size:14px;color:#4b5563") : "") +
     absatz("Fragen? Antworten Sie einfach auf diese Mail.") +
     absatz("Mit freundlichen Grüßen<br><b>Bein und Fuss</b>", ";margin-top:20px") +
     `</td></tr>` +

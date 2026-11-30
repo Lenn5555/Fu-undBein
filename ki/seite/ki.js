@@ -51,6 +51,12 @@
   function euro(x) {
     return x.toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+,)/g, ".") + " €";
   }
+  // Privatkunden (Lenn, 30.11.2026): Schalter "privatkunden" in daten/site.json. Dann Preise brutto, gleiche Rundung wie
+  // auf dem Server (ki/worker/src/preise.js): ganze Cent, kaufmännisch gerundet.
+  var PRIVAT = !!cfg.privat;
+  function bruttoCent(netto) { return Math.floor((Math.round(netto * 100) * 119 + 50) / 100); }
+  function vk(netto) { return PRIVAT ? bruttoCent(netto) / 100 : netto; }
+  var MWST_TEXT = PRIVAT ? " inkl. MwSt." : " zzgl. MwSt.";
   function bildUrl(b) {
     return b && b.charAt(0) === "/" && b.charAt(1) !== "/" ? (cfg.basis || "") + b : b;
   }
@@ -59,8 +65,8 @@
     var min = Math.min.apply(null, w);
     var max = Math.max.apply(null, w);
     // Feste Preise (Lenn, 09.11.2026): Spanne statt „ab“; „ab“ nur noch bei Serien ohne gesicherten Preis je Ausführung
-    if (p.preis_ab) return "ab " + euro(min) + " zzgl. MwSt.";
-    return (min === max ? euro(min) : euro(min).slice(0, -2) + " – " + euro(max)) + " zzgl. MwSt.";
+    if (p.preis_ab) return "ab " + euro(vk(min)) + MWST_TEXT;
+    return (min === max ? euro(vk(min)) : euro(vk(min)).slice(0, -2) + " – " + euro(vk(max))) + MWST_TEXT;
   }
   function speichern() {
     try { sessionStorage.setItem("bf-ki", JSON.stringify({ verlauf: verlauf, karten: karten })); } catch (e) { /* egal */ }
@@ -97,7 +103,7 @@
     }
     var wahl = auswahlFelder(p, function () {
       var v = wahl.variante();
-      preis.textContent = v ? euro(v.preis) + " netto pro Stück" : preisText(p);
+      preis.textContent = v ? euro(vk(v.preis)) + (PRIVAT ? " pro Stück inkl. MwSt." : " netto pro Stück") : preisText(p);
       lagerZeigen();
     });
     if (wahl.feld) t.appendChild(wahl.feld);
@@ -176,7 +182,7 @@
       });
       abgleichen(null);
     } else if (p.varianten.length > 1 || (p.varianten.length === 1 && p.preis_ab)) {
-      gruppe("Ausführung", "variante", p.varianten.map(function (v) { return { wert: v.sku, text: v.ausfuehrung + " · " + euro(v.preis) }; }), vorher.variante);
+      gruppe("Ausführung", "variante", p.varianten.map(function (v) { return { wert: v.sku, text: v.ausfuehrung + " · " + euro(vk(v.preis)) }; }), vorher.variante);
     }
     Object.keys(p.optionen || {}).forEach(function (m) {
       gruppe(m, "opt-" + m, p.optionen[m].map(function (w) { return { wert: w, text: w }; }), vorher.optionen && vorher.optionen[m]);
@@ -286,7 +292,8 @@
       // Deutschland: feste Pauschale pro Bestellung, keine Gewichtstabelle (Lenn, 09.11.2026)
       d.hidden = wahl.value === "Deutschland";
       if (wahl.value === "Deutschland") {
-        ab.textContent = "Versand innerhalb Deutschlands: pauschal " + euro(versandDaten.deutschland.pauschal) + " netto pro Bestellung.";
+        var pa = versandDaten.deutschland.pauschal;
+        ab.textContent = "Versand innerhalb Deutschlands: pauschal " + (PRIVAT ? euro(vk(pa)) + " inkl. MwSt. (" + euro(pa) + " netto)" : euro(pa) + " netto") + " pro Bestellung.";
         return;
       }
       var t = tarif(versandDaten);
@@ -419,7 +426,11 @@
       lagerHinweis.classList.toggle("ki-lager-leer", lagerSperre);
       if (!v && p.varianten.length > 1) { summe.textContent = "Bitte Ausführung wählen, dann sehen Sie Stückpreis und Summe."; return; }
       var zu = zuschlag(p, Math.round(st * n * 100) / 100);
-      summe.textContent = (v && p.varianten.length > 1 ? "Stückpreis " + euro(st) + " · " : "") + "Summe: " + euro(st * n) + " netto zzgl. MwSt. und Versand" + (p.preis_ab && !v ? " (ab-Preis, den Preis für Ihre Ausführung bestätigen wir)" : "");
+      var privat = istPrivat();
+      // Privatkunden: Bruttopreis je Stück × Menge (so rechnet auch der Server); Firmen netto wie bisher
+      var stZ = privat ? bruttoCent(st) / 100 : st, sumZ = privat ? bruttoCent(st) * n / 100 : st * n;
+      summe.textContent = (v && p.varianten.length > 1 ? "Stückpreis " + euro(stZ) + " · " : "") + "Summe: " + euro(sumZ) +
+        (privat ? " inkl. MwSt., zzgl. Versand" : " netto zzgl. MwSt. und Versand") + (p.preis_ab && !v ? " (ab-Preis, den Preis für Ihre Ausführung bestätigen wir)" : "");
       var s = stufe(p, Math.round(st * n * 100) / 100), stufen = versandDaten && versandDaten.mindermenge ? versandDaten.mindermenge.stufen : [];
       var naechste = s ? stufen[stufen.indexOf(s) + 1] : null;
       if (p.mindestwert && st * n < p.mindestwert) {
@@ -436,7 +447,36 @@
     versandLaden().then(rechnen, function () {});
     lagerLaden().then(rechnen);
     var versand = versandFelder();
-    zeile("Firma", "firma", "text", false, { autocomplete: "organization" });
+    // Privat oder Firma (nur mit Schalter "privatkunden"); Privatkunden liefern wir vorerst nur innerhalb Deutschlands
+    var typFeld = null;
+    function istPrivat() { return !!(typFeld && typFeld.querySelector("input:checked").value === "privat"); }
+    if (PRIVAT) {
+      typFeld = el("fieldset", "ki-wahl-gruppe ki-kundentyp");
+      typFeld.appendChild(el("legend", null, "Sie bestellen als"));
+      var typReihe = el("div", "ki-pillen");
+      [["privat", "Privatperson"], ["firma", "Firma"]].forEach(function (x, i) {
+        var l = el("label", "ki-pille"), r = el("input");
+        r.type = "radio"; r.name = "kundentyp"; r.value = x[0]; r.checked = i === 0;
+        l.appendChild(r); l.appendChild(el("span", null, x[1])); typReihe.appendChild(l);
+      });
+      typFeld.appendChild(typReihe);
+      f.appendChild(typFeld);
+    }
+    var firmaFeld = zeile("Firma", "firma", "text", false, { autocomplete: "organization" });
+    function typZeigen() {
+      var privat = istPrivat(), land = f.elements.land;
+      if (PRIVAT) {
+        firmaFeld.parentNode.hidden = privat; firmaFeld.required = !privat;
+        firmaFeld.parentNode.firstChild.textContent = "Firma" + (privat ? "" : " *");
+      }
+      if (land) {
+        Array.prototype.forEach.call(land.options, function (o) { o.disabled = privat && o.value !== "Deutschland"; });
+        if (privat && land.value !== "Deutschland") { land.value = "Deutschland"; land.dispatchEvent(new Event("change")); }
+      }
+      if (typeof zustimmungText === "function") zustimmungText();
+      rechnen();
+    }
+    if (typFeld) typFeld.addEventListener("change", typZeigen);
     zeile("Name", "name", "text", true, { autocomplete: "name" });
     zeile("E-Mail", "email", "email", true, { autocomplete: "email" });
     zeile("Telefon", "telefon", "tel", false, { autocomplete: "tel" });
@@ -499,18 +539,31 @@
     zl.appendChild(z);
     // Text in einem Element, sonst verteilt das Flex-Layout jedes Textstück auf eine eigene Spalte
     var zt = el("span");
-    zt.appendChild(document.createTextNode("Ich bestelle als Unternehmer, nicht als Verbraucher. Es gelten die "));
-    var agb = el("a", "", "AGB"); agb.href = (cfg.basis || "") + "/agb/"; agb.target = "_blank";
-    zt.appendChild(agb);
-    zt.appendChild(document.createTextNode(". Meine Angaben werden zur Bearbeitung der Bestellung verwendet (siehe Datenschutz)."));
+    function link(text, pfad) { var a = el("a", "", text); a.href = (cfg.basis || "") + pfad; a.target = "_blank"; return a; }
+    function zustimmungText() {
+      zt.textContent = "";
+      if (istPrivat()) {
+        zt.appendChild(document.createTextNode("Es gelten die "));
+        zt.appendChild(link("AGB", "/agb/"));
+        zt.appendChild(document.createTextNode(". Die "));
+        zt.appendChild(link("Widerrufsbelehrung", "/widerruf/"));
+        zt.appendChild(document.createTextNode(" habe ich zur Kenntnis genommen. Meine Angaben werden zur Bearbeitung der Bestellung verwendet (siehe Datenschutz)."));
+      } else {
+        zt.appendChild(document.createTextNode(PRIVAT ? "Ich bestelle als Unternehmer. Es gelten die " : "Ich bestelle als Unternehmer, nicht als Verbraucher. Es gelten die "));
+        zt.appendChild(link("AGB", "/agb/"));
+        zt.appendChild(document.createTextNode(". Meine Angaben werden zur Bearbeitung der Bestellung verwendet (siehe Datenschutz)."));
+      }
+    }
+    zustimmungText();
     zl.appendChild(zt);
+    if (PRIVAT) { typZeigen(); versandLaden().then(typZeigen, function () {}); }
     f.appendChild(zl);
     var meldung = el("p", "ki-meldung");
     f.appendChild(meldung);
     var knoepfe = el("div", "ki-knoepfe");
     var ab = el("button", "btn btn-hell", "Abbrechen"); ab.type = "button";
     ab.addEventListener("click", function () { dialog.close(); });
-    var ok = el("button", "btn", "Verbindlich bestellen"); ok.type = "submit";
+    var ok = el("button", "btn", "Zahlungspflichtig bestellen"); ok.type = "submit";
     knoepfe.appendChild(ab); knoepfe.appendChild(ok); f.appendChild(knoepfe);
     var sofortBox = el("div", "ki-sofort"); sofortBox.hidden = true;
     var sofortSumme = el("p", "ki-preis");
@@ -526,6 +579,7 @@
       if (w.variante) d.variante = w.variante;
       d.optionen = w.optionen;
       d.sku = p.sku; d.menge = parseInt(d.menge, 10); d.zustimmung = z.checked;
+      d.kundentyp = istPrivat() ? "privat" : "firma";
       d.rechnung_gleich = gleich.checked;
       if (!gleich.checked) {
         d.rechnung = {};
@@ -559,11 +613,19 @@
         return;
       }
       var v = wahl.variante(), n = parseInt(menge.value, 10) || 0, land = f.elements.land.value;
-      var ware = Math.round((v ? v.preis : p.preis) * n * 100), vs = Math.round(pauschale(land) * 100);
+      var st = v ? v.preis : p.preis;
+      var ware = Math.round(st * n * 100), vs = Math.round(pauschale(land) * 100);
       var zu = Math.round(zuschlag(p, ware / 100) * 100);
+      if (istPrivat()) {
+        // wie betrag() auf dem Server: Bruttopreise, MwSt. enthalten
+        var wb = bruttoCent(st) * n, zb = zu ? bruttoCent(zu / 100) : 0, vb = bruttoCent(vs / 100), gb = wb + zb + vb;
+        sofortSumme.textContent = "Jetzt zu zahlen: " + euro(gb / 100) + " (Ware " + euro(wb / 100) + (zb ? " + Mindermengenzuschlag " + euro(zb / 100) : "") +
+          " + Versand " + euro(vb / 100) + ", darin " + euro((gb - Math.round(gb / 1.19)) / 100) + " MwSt.)";
+      } else {
       var mw = land === "Deutschland" ? Math.round((ware + zu + vs) * MWST) : 0;
       sofortSumme.textContent = "Jetzt zu zahlen: " + euro((ware + zu + vs + mw) / 100) + " (Ware " + euro(ware / 100) +
         (zu ? " + Mindermengenzuschlag " + euro(zu / 100) : "") + " + Versandpauschale " + euro(vs / 100) + (mw ? " + 19 % MwSt. " + euro(mw / 100) : ", ohne deutsche MwSt.") + ")";
+      }
       zahlHinweis.textContent = "Sie bezahlen sofort über PayPal" + (zs.value === "Kreditkarte" ? " mit Ihrer Karte" : "") +
         ". Mit der Zahlung ist Ihre Bestellung verbindlich; wir versenden nach Zahlungseingang. Der Versand ist mit der Pauschale abgegolten.";
       var neu = zs.value === "Kreditkarte" ? "card" : "paypal";

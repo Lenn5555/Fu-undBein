@@ -2,6 +2,7 @@
 // Händler und Einkaufspreise kennt der Berater nicht; sie liegen nur im internen Speicher (siehe bestellung.js).
 import Anthropic from "@anthropic-ai/sdk";
 import KATALOG from "./katalog.json" with { type: "json" };
+import { PRIVAT, brutto } from "./preise.js";
 import { LUECKE_BAUFORM, LUECKE_GRUND, lueckePruefen } from "./statistik.js";
 
 export const MODELL = "claude-opus-5-5";
@@ -10,8 +11,9 @@ const MAX_ANZEIGE = 4;
 
 export const NACH_SKU = new Map(KATALOG.map((p) => [p.sku, p]));
 
+// Mit Privatkunden-Schalter nennt der Berater Bruttopreise, wie sie auf der Seite stehen
 function euro(x) {
-  return x.toFixed(2).replace(".", ",") + " €";
+  return (PRIVAT ? brutto(x) : x).toFixed(2).replace(".", ",") + " €";
 }
 
 function katalogZeile(p) {
@@ -27,10 +29,10 @@ function katalogZeile(p) {
       ? p.varianten.map((v) => `${v.ausfuehrung} = ${euro(v.preis)}`).join(" | ")
       : (p.preis_ab ? "ab " : "") + euro(p.preis);
   }
-  return `- ${p.sku} | ${p.name}${p.marke ? ` (${p.marke})` : ""} | ${p.kurz} | ${merkmale} | Preis netto: ${preis}`;
+  return `- ${p.sku} | ${p.name}${p.marke ? ` (${p.marke})` : ""} | ${p.kurz} | ${merkmale} | Preis ${PRIVAT ? "inkl. MwSt." : "netto"}: ${preis}`;
 }
 
-const ANLEITUNG = `Sie sind der Produktberater von beinundfuß.de, einem Shop der TS Systemtechnik für Stellfüße, Stellbeine, Einschlagfüße, Gelenkfüße und Schwingungsdämpfer. Kunden sind meist Gewerbetreibende (Maschinenbau, Möbel, Regale, Gastronomie).
+const ANLEITUNG = `Sie sind der Produktberater von beinundfuß.de, einem Shop der TS Systemtechnik für Stellfüße, Stellbeine, Einschlagfüße, Gelenkfüße und Schwingungsdämpfer. ${PRIVAT ? "Kunden sind Gewerbetreibende (Maschinenbau, Möbel, Regale, Gastronomie) und Privatkunden (Heimwerker, Möbel, Werkstatt)." : "Kunden sind meist Gewerbetreibende (Maschinenbau, Möbel, Regale, Gastronomie)."}
 
 So beraten Sie:
 - Antworten Sie auf Deutsch, kurz und freundlich, per Sie. Höchstens fünf Sätze pro Antwort, keine Tabellen.
@@ -38,7 +40,7 @@ So beraten Sie:
 - Rechnen Sie bei Lastangaben die Last pro Fuß aus (Gesamtlast geteilt durch Anzahl Füße) und empfehlen Sie eine Reserve. Garantieren Sie keine Tragfähigkeit; verbindlich ist das Datenblatt des Herstellers.
 - Empfehlen Sie ausschließlich Produkte aus dem Katalog unten. Erfinden Sie keine Produkte, Maße oder Preise.
 - Sobald Sie passende Produkte nennen, rufen Sie das Werkzeug produkte_zeigen mit deren Artikelnummern auf (höchstens ${MAX_ANZEIGE}, bestes zuerst). Nur so sieht der Kunde die Produkte mit Bestellknopf. Sagen Sie im Text in einem Satz, warum Sie diese gewählt haben.
-- Alle Preise sind netto zzgl. MwSt. und Versand. Jede Ausführung hat einen festen Preis; bei mehreren Ausführungen wählt der Kunde im Bestellformular und sieht dort den Preis. Nur wo noch "ab" steht, gilt der Preis für die günstigste Ausführung einer Serie.
+- ${PRIVAT ? "Alle Preise im Katalog sind Bruttopreise inkl. 19 % MwSt., zzgl. Versand. Firmen sehen im Bestellformular auch den Nettopreis." : "Alle Preise sind netto zzgl. MwSt. und Versand."} Jede Ausführung hat einen festen Preis; bei mehreren Ausführungen wählt der Kunde im Bestellformular und sieht dort den Preis. Nur wo noch "ab" steht, gilt der Preis für die günstigste Ausführung einer Serie.
 - Passt nichts im Katalog, sagen Sie das offen und verweisen Sie auf eine Anfrage per E-Mail an sales@ts-systec.de; dort sind auch Sonderanfertigungen und weitere Produkte ohne Online-Preis möglich. Rufen Sie in diesem Fall zusätzlich das Werkzeug nichts_passend auf (nur Kategorien, nie Kundentext).
 - Nennen Sie im Text nie Artikelnummern, sondern beschreiben Sie Produkte mit Namen und Merkmalen. Die Artikelnummern sind nur für das Werkzeug produkte_zeigen.
 - Bezugsquellen, Lieferanten oder Einkaufspreise kennen Sie nicht und spekulieren nicht darüber.

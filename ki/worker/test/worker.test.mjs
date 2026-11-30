@@ -508,3 +508,26 @@ test("Statistik: nur die Testbestellung vom 19.11. wird abgezogen", async () => 
   assert.deepEqual(rest, { "2026-11-19 besuch": 12, "2026-11-19 bestellung": 1, "2026-11-19 netto_cent": 1000, "2026-11-19 BF-X Anderer Fuß": 1, "2026-11-20 bestellung": 1 });
   assert.equal(testBestellung1911Loeschen(sql), null);
 });
+
+// Privatkunden (Lenn, 30.11.2026): Bruttopreis je Stück × Menge, Versand brutto, MwSt. darin enthalten
+test("Privatkunde zahlt Bruttopreise, auf den Cent wie angezeigt", async () => {
+  const { bruttoCent, PRIVAT } = await import("../src/preise.js");
+  const { betrag } = await import("../src/bezahlen.js");
+  assert.equal(bruttoCent(9.25), 1101); // 11,0075 -> 11,01
+  assert.equal(bruttoCent(4.99), 594);
+  assert.equal(bruttoCent(4.59), 546); // 5,4621 -> 5,46
+  const b = { stueck: 9.25, menge: 100, summe: 925, zuschlag: 0, kunde: { land: "Deutschland", kundentyp: "privat" } };
+  const g = betrag(b);
+  assert.equal(g.ware, 110100);
+  assert.equal(g.versand, 594);
+  assert.equal(g.gesamt, 110694);
+  assert.equal(g.mwst, 110694 - Math.round(110694 / 1.19));
+  // Firmen wie bisher: netto + MwSt. auf die Summe
+  const f = betrag({ ...b, kunde: { land: "Deutschland", kundentyp: "firma" } });
+  assert.equal(f.gesamt, 92500 + 499 + Math.round((92500 + 499) * 0.19));
+  // Ohne Schalter keine Privatbestellung
+  const p = KATALOG.find((x) => !x.varianten.length && !x.preis_ab && !x.mindestwert && !(x.optionen && Object.keys(x.optionen).length));
+  const r = pruefen({ ...KUNDE, sku: p.sku, menge: 1, kundentyp: "privat" });
+  if (PRIVAT) assert.ok(!r.fehler); else assert.match(r.fehler, /Gewerbekunden/);
+  if (PRIVAT) assert.match(pruefen({ ...KUNDE, sku: p.sku, menge: 1, kundentyp: "privat", land: "Österreich" }).fehler, /Deutschland/);
+});

@@ -4,8 +4,9 @@
 // und gibt die Bestellung frei. Zugangsdaten: Worker-Secrets PAYPAL_CLIENT_ID und PAYPAL_SECRET;
 // PAYPAL_SANDBOX = "ja" schaltet auf die PayPal-Testumgebung.
 import VERSAND from "./versandkosten.json" with { type: "json" };
+import { MWST, bruttoCent } from "./preise.js";
 
-export const MWST = 0.19;
+export { MWST };
 // Sofortbezahlen nur bei Lieferung nach Deutschland, mit der festen Versandpauschale (Lenn, 09.11.2026).
 // Auslandsbestellungen bestätigt der Innendienst und schickt eine Zahlungsanforderung.
 
@@ -27,6 +28,14 @@ export function versandPauschale(land) {
 // Endbetrag in Cent: Ware + Versandpauschale, deutsche MwSt. nur bei Lieferung nach Deutschland
 // (EU-Ausland mit USt-IdNr.: Reverse Charge; außerhalb der EU: Ausfuhr ohne deutsche MwSt.)
 export function betrag(b) {
+  // Privatkunden zahlen die angezeigten Bruttopreise: Stückpreis brutto × Menge + Versand brutto, MwSt. ist darin enthalten
+  if (b.kunde.kundentyp === "privat") {
+    const ware = bruttoCent(b.stueck) * b.menge;
+    const zuschlag = b.zuschlag ? bruttoCent(b.zuschlag) : 0;
+    const versand = bruttoCent(versandPauschale(b.kunde.land));
+    const gesamt = ware + zuschlag + versand;
+    return { ware, zuschlag, versand, mwst: gesamt - Math.round(gesamt / (1 + MWST)), gesamt, brutto: true };
+  }
   const ware = cent(b.summe);
   const zuschlag = cent(b.zuschlag || 0);
   const versand = cent(versandPauschale(b.kunde.land));
@@ -45,7 +54,7 @@ export function bezahlbar(b) {
 export async function fingerabdruck(b) {
   const k = b.kunde;
   const roh = JSON.stringify([b.produkt.sku, b.variante?.sku || "", b.gewaehlt || {}, b.menge, k.firma, k.name, k.email,
-    k.telefon, k.adresse, k.land, k.ust_id, k.hinweis, k.wunsch, k.zahlart, k.rechnung]);
+    k.telefon, k.adresse, k.land, k.ust_id, k.hinweis, k.wunsch, k.zahlart, k.rechnung, k.kundentyp]);
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(roh));
   return [...new Uint8Array(h)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
@@ -106,7 +115,9 @@ export function zahlungsZeilen(z) {
   const e = (c) => euro2(c).replace(".", ",") + " €";
   return [
     `BEZAHLT über PayPal (${z.zahlart}): ${e(z.betrag.gesamt)} brutto, Transaktion ${z.transaktion}.`,
-    `  Ware ${e(z.betrag.ware)}${z.betrag.zuschlag ? ` + Mindermengenzuschlag ${e(z.betrag.zuschlag)}` : ""} + Versandpauschale ${e(z.betrag.versand)}${z.betrag.mwst ? ` + MwSt. ${e(z.betrag.mwst)}` : " (ohne deutsche MwSt.)"}.`,
+    z.betrag.brutto
+      ? `  Privatkunde: Ware ${e(z.betrag.ware)}${z.betrag.zuschlag ? ` + Mindermengenzuschlag ${e(z.betrag.zuschlag)}` : ""} + Versandpauschale ${e(z.betrag.versand)}, alles brutto, darin MwSt. ${e(z.betrag.mwst)}.`
+      : `  Ware ${e(z.betrag.ware)}${z.betrag.zuschlag ? ` + Mindermengenzuschlag ${e(z.betrag.zuschlag)}` : ""} + Versandpauschale ${e(z.betrag.versand)}${z.betrag.mwst ? ` + MwSt. ${e(z.betrag.mwst)}` : " (ohne deutsche MwSt.)"}.`,
     `  Ware kann versendet werden. Versand ist mit der Pauschale abgegolten, keine Nachberechnung.`,
   ];
 }

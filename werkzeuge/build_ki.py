@@ -209,8 +209,30 @@ BEISPIELE = [
 ]
 
 
-STANDARD_BESCHREIBUNG = ("Stellfüße, Einschlagfüße, Stellbeine und Maschinenfüße mit festem Nettopreis kaufen. "
-                         "Anwendung beschreiben, passenden Fuß finden und direkt bestellen. Für Gewerbekunden.")
+STANDARD_BESCHREIBUNG = (("Stellfüße, Einschlagfüße, Stellbeine und Maschinenfüße mit festem Preis kaufen. "
+                          "Anwendung beschreiben, passenden Fuß finden und direkt bestellen. Für Firmen und Privatkunden.")
+                         if CFG.get("privatkunden") is True else
+                         ("Stellfüße, Einschlagfüße, Stellbeine und Maschinenfüße mit festem Nettopreis kaufen. "
+                          "Anwendung beschreiben, passenden Fuß finden und direkt bestellen. Für Gewerbekunden."))
+
+
+# Privatkunden (Lenn, 30.11.2026): Schalter "privatkunden" in daten/site.json. An = Preise brutto (inkl. 19 % MwSt.),
+# Netto klein daneben; gleiche Rundung wie ki/worker/src/preise.js und ki/seite/ki.js (ganze Cent, kaufmännisch).
+PRIVAT = CFG.get("privatkunden") is True
+WIDERRUF_LINK = '<a href="/widerruf/">Widerrufsbelehrung</a>' if (b.RECHT / "widerruf.html").exists() else ""
+
+
+def brutto(x):
+    return ((int(round(x * 100)) * 119 + 50) // 100) / 100
+
+
+def vk(x):
+    """Angezeigter Verkaufspreis: brutto mit Privatkunden-Schalter, sonst netto."""
+    return brutto(x) if PRIVAT else x
+
+
+MWST = "inkl. MwSt." if PRIVAT else "netto"
+STEUER_ZEILE = "inkl. 19 % MwSt., zzgl." if PRIVAT else "netto pro Stück, zzgl. MwSt. und"
 
 
 def euro(x):
@@ -219,7 +241,7 @@ def euro(x):
 
 def spanne(l):
     """„0,35 bis 212,40 €“ für eine Gruppe von Produkten (statt „ab“, Lenn 09.11.2026)."""
-    w = [x for p in l for x in ([v["preis"] for v in p["varianten"]] or [p["preis"]]) if x]
+    w = [vk(x) for p in l for x in ([v["preis"] for v in p["varianten"]] or [p["preis"]]) if x]
     return euro(min(w)) if min(w) == max(w) else f"{euro(min(w))[:-2]} bis {euro(max(w))}"
 
 
@@ -271,13 +293,13 @@ def seitenrahmen(titel, inhalt, beschreibung="", kopf="", feld="bone", pfad="", 
 {inhalt}
 </main>
 <footer class="bf-fuss" data-feld="dunkel">
-<div class="bf-fuss-kopf"><a class="bf-wortmarke" href="/">beinundfuß.de</a><p>Stellfüße, Einschlagfüße und Maschinenfüße mit festem Nettopreis. Ein Angebot von TS Systemtechnik, Pfungstadt.</p></div>
+<div class="bf-fuss-kopf"><a class="bf-wortmarke" href="/">beinundfuß.de</a><p>Stellfüße, Einschlagfüße und Maschinenfüße mit festem {"Preis" if PRIVAT else "Nettopreis"}. Ein Angebot von TS Systemtechnik, Pfungstadt.</p></div>
 <div class="bf-fuss-raster">
 <nav class="bf-fuss-links" aria-label="Seite"><a href="/#berater">Berater</a><a href="/#einsaetze">Anwendung</a><a href="/#kontakt">Kontakt</a><a href="/produkte/">Alle Produkte</a><a href="/versandkosten/">Versandkosten</a></nav>
-<nav class="bf-fuss-links" aria-label="Rechtliches"><a href="/kontakt/">Kontaktseite</a><a href="/impressum/">Impressum</a><a href="/datenschutz/">Datenschutz</a>{b.AGB_LINK}</nav>
+<nav class="bf-fuss-links" aria-label="Rechtliches"><a href="/kontakt/">Kontaktseite</a><a href="/impressum/">Impressum</a><a href="/datenschutz/">Datenschutz</a>{b.AGB_LINK}{WIDERRUF_LINK}</nav>
 <div class="bf-fuss-adresse"><p>{e(CFG['betreiber_zeile'])}<br>TS Systemtechnik, Pfungstadt</p><p><a href="mailto:{mail}">{mail}</a></p></div>
 </div>
-<div class="bf-fuss-ende"><p>Alle Preise netto zzgl. MwSt. und <a href="/versandkosten/">Versand</a>. Verkauf an Gewerbetreibende.</p><a class="bf-knopf bf-knopf-klein" href="#inhalt">Nach oben</a></div>
+<div class="bf-fuss-ende"><p>{"Alle Preise inkl. 19 % MwSt. zzgl. " if PRIVAT else "Alle Preise netto zzgl. MwSt. und "}<a href="/versandkosten/">Versand</a>.{" Verkauf an Firmen und Privatkunden." if PRIVAT else " Verkauf an Gewerbetreibende."}</p><a class="bf-knopf bf-knopf-klein" href="#inhalt">Nach oben</a></div>
 </footer>
 <script src="/assets/seite.js" defer></script>
 <script>window.bfZaehlen = {{ api: "{e(CFG.get('ki_api', ''))}", basis: "", seite: "{seite}" }};</script>
@@ -387,7 +409,7 @@ def _beraterseite(liste):
             continue
         bild = next((p["bild"] for p in l if p.get("bild", "").endswith(".jpg")), l[0].get("bild", ""))
         kacheln.append(f'<a class="kb-kat" href="{kat_url(bauform)}" data-rein><span class="kb-kat-bild"><img src="{e(bild)}" alt="{e(mehrzahl)}" loading="lazy"></span>'
-                       f'<span class="kb-kat-text"><strong>{e(mehrzahl)}</strong><span>{len(l)} {"Modell" if len(l) == 1 else "Modelle"}, {spanne(l)} netto</span>'
+                       f'<span class="kb-kat-text"><strong>{e(mehrzahl)}</strong><span>{len(l)} {"Modell" if len(l) == 1 else "Modelle"}, {spanne(l)} {MWST}</span>'
                        f'<span class="kb-kat-mehr">Alle ansehen →</span></span></a>')
     kat_kacheln = "".join(kacheln)
     kopf = strukturierte_daten(liste)
@@ -397,7 +419,7 @@ def _beraterseite(liste):
 <section class="kb-hero" data-feld="hell">
 <div class="kb-hero-text">
 <h1 class="kb-titel" data-rein>Stellfüße und <span>Einschlagfüße</span> mit festem Preis</h1>
-<p class="kb-hero-lead" data-rein>Beschreiben Sie Ihre Anwendung. Sie bekommen passende Modelle mit Nettopreis und bestellen direkt.</p>
+<p class="kb-hero-lead" data-rein>Beschreiben Sie Ihre Anwendung. Sie bekommen passende Modelle mit {"festem Preis" if PRIVAT else "Nettopreis"} und bestellen direkt.</p>
 <p class="kb-herkunft-zeile" data-rein>Ein Angebot der <a href="#herkunft">T&amp;S Systemtechnik GmbH aus Pfungstadt, Hessen</a></p>
 <p class="kb-aktionen" data-rein><a class="bf-knopf bf-knopf-gelb bf-knopf-gross" href="#berater">Passenden Fuß finden</a><a class="bf-knopf bf-knopf-rand bf-knopf-gross" href="/produkte/">Alle Produkte ansehen</a></p>
 </div>
@@ -464,16 +486,25 @@ Ihre Eingaben gehen zur Beantwortung an Anthropic, siehe <a href="/datenschutz/"
 </form>
 </section>
 <dialog id="ki-bestellen" class="ki-dialog"></dialog>
-<script>window.bfKi = {{ api: "{e(api)}", basis: "", email: "{mail}", bank: {json.dumps(CFG.get("bank") or {{}}, ensure_ascii=False).replace("<", "\\u003c")} }};</script>
+<script>window.bfKi = {{ api: "{e(api)}", basis: "", email: "{mail}", bank: {json.dumps(CFG.get("bank") or {{}}, ensure_ascii=False).replace("<", "\\u003c")}, privat: {"true" if PRIVAT else "false"} }};</script>
 <script src="/assets/ki.js" defer></script>""", kopf=kopf,
-        beschreibung=f"{anzahl} Stellfüße, Einschlagfüße, Stellbeine und Gelenkfüße mit festem Nettopreis, Gewinde {z['gew_min']} bis {z['gew_max']}. "
+        beschreibung=f"{anzahl} Stellfüße, Einschlagfüße, Stellbeine und Gelenkfüße mit festem {"Preis" if PRIVAT else "Nettopreis"}, Gewinde {z['gew_min']} bis {z['gew_max']}. "
                      "Anwendung beschreiben, passenden Fuß finden und direkt bestellen.")
+
+
+def netto_zeile(p):
+    """Mit Privatkunden-Schalter: Nettopreis klein unter dem Bruttopreis, für Firmen."""
+    if not PRIVAT:
+        return ""
+    w = [v["preis"] for v in p["varianten"]] or [p["preis"]]
+    t = euro(min(w)) if min(w) == max(w) else f"{euro(min(w))[:-2]} – {euro(max(w))}"
+    return f'<p class="pr-notiz pr-netto">Für Firmen: {"ab " if p["preis_ab"] else ""}{t} netto zzgl. MwSt.</p>'
 
 
 def preis_ab_text(p):
     """Fester Preis, bei Ausführungen mit verschiedenen Preisen die Spanne „6,77 – 12,40 €“.
     „ab“ nur noch bei Serien ohne gesicherten Preis je Ausführung (bis sie ausgeblendet sind)."""
-    w = [v["preis"] for v in p["varianten"]] or [p["preis"]]
+    w = [vk(x) for x in ([v["preis"] for v in p["varianten"]] or [p["preis"]])]
     if p["preis_ab"]:
         return "ab " + euro(min(w))
     return euro(min(w)) if min(w) == max(w) else f"{euro(min(w))[:-2]} – {euro(max(w))}"
@@ -529,7 +560,8 @@ def bild_absolut(p):
 def produktdaten(p, bauform):
     """schema.org Product mit Angebot und Brotkrumen, damit Google Preis und Einordnung versteht."""
     preise = [v["preis"] for v in p["varianten"]] or [p["preis"]]
-    netto = {"@type": "UnitPriceSpecification", "priceCurrency": "EUR", "valueAddedTaxIncluded": False}
+    preise = [vk(x) for x in preise]
+    netto = {"@type": "UnitPriceSpecification", "priceCurrency": "EUR", "valueAddedTaxIncluded": PRIVAT}
     if len(preise) > 1:
         angebot = {"@type": "AggregateOffer", "priceCurrency": "EUR", "lowPrice": f"{min(preise):.2f}",
                    "highPrice": f"{max(preise):.2f}", "offerCount": len(preise)}
@@ -537,7 +569,7 @@ def produktdaten(p, bauform):
         angebot = {"@type": "Offer", "priceCurrency": "EUR", "price": f"{preise[0]:.2f}",
                    "priceSpecification": {**netto, "price": f"{preise[0]:.2f}"}}
     angebot.update({"url": produkt_url(p, True), "seller": {"@id": f"{SITE_URL}/#shop"},
-                    "eligibleCustomerType": "https://schema.org/Business"})
+                    **({} if PRIVAT else {"eligibleCustomerType": "https://schema.org/Business"})})
     produkt = {"@type": "Product", "name": seo_name(p), "description": p["kurz"],
                "image": bild_absolut(p), "url": produkt_url(p, True), "category": bauform, "offers": angebot}
     if p["marke"]:
@@ -566,12 +598,12 @@ def produktseite(p, verwandte, mehrzahl):
         mail = e(CFG["anfrage_email"])
         lager = (lambda v: f'<td class="pr-zahl pr-lager-spalte" hidden data-lager="{e(v["sku"])}" data-mail="{mail}" '
                            f'data-name="{e(seo_name(p) + ", " + v["ausfuehrung"])}"></td>') if ts else (lambda v: "")
-        zeilen = "".join(f'<tr><td>{e(v["ausfuehrung"])}</td><td class="pr-zahl">{euro(v["preis"])}</td>{lager(v)}'
+        zeilen = "".join(f'<tr><td>{e(v["ausfuehrung"])}</td><td class="pr-zahl">{euro(vk(v["preis"]))}</td>{lager(v)}'
                          f'<td class="pr-zahl"><a class="pr-pille" href="/?bestellen={quote(p["sku"])}&amp;variante={quote(v["sku"])}#berater">Bestellen</a></td></tr>'
                          for v in p["varianten"])
         kopf_lager = '<th class="pr-zahl pr-lager-spalte" hidden>Lager</th>' if ts else ""
         ausf = (f'<h2>Ausführungen und Preise</h2><div class="pr-tabelle"><table><thead><tr><th>Ausführung</th>'
-                f'<th class="pr-zahl">Preis netto/Stück</th>{kopf_lager}<th class="pr-zahl"><span class="bf-unsichtbar">Bestellen</span></th></tr></thead><tbody>{zeilen}</tbody></table></div>')
+                f'<th class="pr-zahl">{"Preis/Stück inkl. MwSt." if PRIVAT else "Preis netto/Stück"}</th>{kopf_lager}<th class="pr-zahl"><span class="bf-unsichtbar">Bestellen</span></th></tr></thead><tbody>{zeilen}</tbody></table></div>')
         if ts:
             ausf += '<script src="/assets/bestand.js" defer></script>'
 
@@ -591,9 +623,9 @@ def produktseite(p, verwandte, mehrzahl):
 <div class="pr-info">
 <h1>{e(seo_name(p))}</h1>
 <p class="pr-kurz">{e(p['kurz'])}</p>
-<p class="pr-preis">{preis_ab_text(p)} <span>netto pro Stück, zzgl. MwSt. und <a href="/versandkosten/">Versand</a></span></p>
+<p class="pr-preis">{preis_ab_text(p)} <span>{STEUER_ZEILE} <a href="/versandkosten/">Versand</a></span></p>{netto_zeile(p)}
 <p class="pr-aktionen"><a class="bf-knopf bf-knopf-gelb bf-knopf-gross" href="{bestellen}">Bestellen</a><a class="bf-knopf bf-knopf-rand bf-knopf-gross" href="{fragen}">Berater fragen</a></p>
-<p class="pr-notiz">Verkauf an Gewerbetreibende. Verbindlich wird die Bestellung mit unserer Auftragsbestätigung.</p>
+<p class="pr-notiz">{"Für Firmen und Privatkunden. Privatkunden haben ein 14-tägiges Widerrufsrecht." if PRIVAT else "Verkauf an Gewerbetreibende."} Verbindlich wird die Bestellung mit unserer Auftragsbestätigung.</p>
 </div>
 </div>
 <div class="pr-details">
@@ -601,7 +633,7 @@ def produktseite(p, verwandte, mehrzahl):
 {f'<aside><h2>Weitere {e(mehrzahl)}</h2><ul class="pr-liste">{mehr}</ul></aside>' if mehr else ''}
 </div>
 </article>"""
-    besch = f"{seo_name(p)}: {p['kurz']} {preis_ab_text(p)} netto. Direkt bestellen bei beinundfuß.de."
+    besch = f"{seo_name(p)}: {p['kurz']} {preis_ab_text(p)} {MWST}. Direkt bestellen bei beinundfuß.de."
     pfad = f"produkte/{p['slug']}/"
     SEITEN.append((pfad, "0.8"))
     return seitenrahmen(f"{seo_name(p)} kaufen | beinundfuß.de", inhalt, beschreibung=besch[:300], kopf=PRODUKT_CSS + produktdaten(p, bauform), pfad=pfad,
@@ -623,12 +655,12 @@ def produktuebersicht(liste):
                      + (f'<p><a class="pr-mehr" href="{kat_url(bauform)}">Alle {len(l)} {e(mehrzahl)} ansehen</a></p>' if len(l) > 10 else "") + '</section>')
     inhalt = (f'<article class="pr-seite" data-feld="weiss"><nav class="pr-krumen" aria-label="Brotkrumen"><a href="/">Startseite</a> / Produkte</nav>'
               f'<h1>Alle Produkte mit Preis</h1><p class="pr-kurz">{len(liste)} Stellfüße, Stellbeine, Gelenkfüße, Einschlagfüße und mehr. '
-              f'Alle Preise netto pro Stück. Unsicher, welcher passt? <a href="/#berater">Fragen Sie den Berater.</a></p>' + TITELBILD +
+              f'Alle Preise {"pro Stück inkl. MwSt." if PRIVAT else "netto pro Stück"}. Unsicher, welcher passt? <a href="/#berater">Fragen Sie den Berater.</a></p>' + TITELBILD +
               f'<nav class="pr-sprung" aria-label="Bauformen">{"".join(f"<a href=\"{kat_url(bf)}\">{e(mz)}</a>" for bf, mz in BAUFORMEN if bf in gruppen)}</nav>'
               f'{"".join(teile)}</article>')
     SEITEN.append(("produkte/", "0.9"))
     return seitenrahmen("Stellfüße, Einschlagfüße und Maschinenfüße: alle Produkte mit Preis | beinundfuß.de", inhalt,
-                        beschreibung=f"Alle {len(liste)} Stellfüße, Stellbeine, Gelenkfüße, Einschlagfüße, Schwingungsdämpfer und Nivellierelemente mit festem Nettopreis.",
+                        beschreibung=f"Alle {len(liste)} Stellfüße, Stellbeine, Gelenkfüße, Einschlagfüße, Schwingungsdämpfer und Nivellierelemente mit festem {"Preis" if PRIVAT else "Nettopreis"}.",
                         kopf=PRODUKT_CSS, pfad="produkte/")
 
 
@@ -688,7 +720,7 @@ def kategorieseite(bauform, l):
     frage = f"Ich suche {mehrzahl}. Welche passen für meine Anwendung?"
     inhalt = (f'<article class="pr-seite" data-feld="weiss"><nav class="pr-krumen" aria-label="Brotkrumen"><a href="/">Startseite</a> / '
               f'<a href="/produkte/">Produkte</a> / {e(mehrzahl)}</nav><h1>{e(titel)}</h1><p class="pr-kurz">{e(text)}</p>'
-              f'<p class="pr-kurz">{len(l)} Modelle, {spanne(l)} netto pro Stück. Unsicher, welcher passt? '
+              f'<p class="pr-kurz">{len(l)} Modelle, {spanne(l)} {"pro Stück inkl. MwSt." if PRIVAT else "netto pro Stück"}. Unsicher, welcher passt? '
               f'<a href="/?frage={quote(frage)}#berater">Fragen Sie den Berater.</a></p>' + TITELBILD +
               f'<section>{sortierleiste(l)}<ul class="pr-liste pr-spalten" id="pr-modelle">{zeilen}</ul></section></article>')
     pfad = kat_url(bauform)[1:]
@@ -698,7 +730,7 @@ def kategorieseite(bauform, l):
         {"@type": "ListItem", "position": 2, "name": "Produkte", "item": f"{SITE_URL}/produkte/"},
         {"@type": "ListItem", "position": 3, "name": mehrzahl, "item": kat_url(bauform, True)}]}
     return seitenrahmen(f"{titel}: {len(l)} Modelle mit Preis | beinundfuß.de", inhalt,
-                        beschreibung=f"{len(l)} {mehrzahl}, {spanne(l)} netto. {text}"[:300],
+                        beschreibung=f"{len(l)} {mehrzahl}, {spanne(l)} {MWST}. {text}"[:300],
                         kopf=PRODUKT_CSS + '<script src="/assets/kategorie.js" defer></script>'
                         + f'<script type="application/ld+json">{json.dumps(krumen, ensure_ascii=False)}</script>', pfad=pfad, seite="kategorie")
 
@@ -728,8 +760,8 @@ def versandseite():
                         + "".join(f'<td class="pr-zahl">{euro(x)}</td>' for x in preise) + "</tr>"
                         for (preise, luft), laender in reihen)
     inhalt = (f'<article class="pr-seite" data-feld="weiss"><nav class="pr-krumen" aria-label="Brotkrumen"><a href="/">Startseite</a> / Versandkosten</nav>'
-              '<h1>Versandkosten</h1><p class="pr-kurz">Wir versenden mit GLS ab Pfungstadt. Alle Versandkosten verstehen sich netto zzgl. MwSt.</p>'
-              f'<section><h2>Deutschland</h2><p>Innerhalb Deutschlands berechnen wir pauschal <strong>{euro(de)}</strong> netto pro Bestellung, '
+              f'<h1>Versandkosten</h1><p class="pr-kurz">Wir versenden mit GLS ab Pfungstadt. {"Für Privatkunden gelten die Beträge inkl. 19 % MwSt., für Firmen netto zzgl. MwSt." if PRIVAT else "Alle Versandkosten verstehen sich netto zzgl. MwSt."}</p>'
+              f'<section><h2>Deutschland</h2><p>Innerhalb Deutschlands berechnen wir pauschal <strong>{euro(vk(de))}</strong> {"inkl. MwSt. (" + euro(de) + " netto)" if PRIVAT else "netto"} pro Bestellung, '
               'unabhängig von Gewicht und Menge.</p></section>'
               + ('' if CFG.get("nur_eigene_produkte") else f'<section><h2>Mindermengenzuschlag</h2><p>Für Artikel, die wir über Partner beziehen, berechnen wir bei kleinem Warenwert '
               'einen Mindermengenzuschlag pro Bestellung (netto):</p><ul class="pr-punkte">'
@@ -737,7 +769,7 @@ def versandseite():
               + f'<li>ab {euro(MM["stufen"][-1]["unter"])}: kein Zuschlag</li></ul>'
               '<p>Ob ein Artikel betroffen ist, sehen Sie im Bestellformular. Für einzelne Artikel gilt außerdem ein Mindestbestellwert; '
               'er steht ebenfalls im Bestellformular.</p></section>') +
-              f'<section><h2>Europa</h2><p class="pr-notiz">Preis pro Paket nach Gewicht bis … Mehrere Artikel einer Bestellung packen wir zusammen.</p><div class="pr-tabelle pr-versand-eu"><table><thead><tr><th>Land</th>{kopf}</tr></thead>'
+              f'<section><h2>Europa</h2><p class="pr-notiz">{"Lieferung ins Ausland derzeit nur für Firmen, Beträge netto. " if PRIVAT else ""}Preis pro Paket nach Gewicht bis … Mehrere Artikel einer Bestellung packen wir zusammen.</p><div class="pr-tabelle pr-versand-eu"><table><thead><tr><th>Land</th>{kopf}</tr></thead>'
               f'<tbody>{zeilen_eu}</tbody></table></div>'
               '<p class="pr-notiz">¹ Versand per Luftfracht. Berechnet wird nach Volumengewicht, wenn es höher ist als das tatsächliche Gewicht.</p></section>'
               '<section><h2>Gut zu wissen</h2><ul class="pr-punkte">'
@@ -843,10 +875,11 @@ def main():
                                                f'<p><a class="btn" href="mailto:{mail}">{mail}</a></p>'
                                                f"<p>{e(CFG['betreiber_zeile'])}</p>", "kontakt/",
                                     "Kontakt zu beinundfuß.de: Fragen zu Stellfüßen, Einschlagfüßen, Sonderanfertigungen und Mengenpreisen.", "0.5"))
-    for pfad, titel in (("impressum", "Impressum"), ("datenschutz", "Datenschutzerklärung"), ("agb", "Allgemeine Geschäftsbedingungen")):
+    for pfad, titel in (("impressum", "Impressum"), ("datenschutz", "Datenschutzerklärung"), ("agb", "Allgemeine Geschäftsbedingungen"),
+                        ("widerruf", "Widerrufsbelehrung")):
         datei = b.RECHT / f"{pfad}.html"
         if not datei.exists():
-            if pfad == "agb":
+            if pfad in ("agb", "widerruf"):
                 continue
             raise SystemExit(f"Rechtstext fehlt: {datei}")
         schreibe(pfad, textseite(titel, datei.read_text(encoding="utf-8"), f"{pfad}/", prio="0.1"))

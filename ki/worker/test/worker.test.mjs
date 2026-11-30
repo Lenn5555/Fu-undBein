@@ -526,8 +526,30 @@ test("Privatkunde zahlt Bruttopreise, auf den Cent wie angezeigt", async () => {
   const f = betrag({ ...b, kunde: { land: "Deutschland", kundentyp: "firma" } });
   assert.equal(f.gesamt, 92500 + 499 + Math.round((92500 + 499) * 0.19));
   // Ohne Schalter keine Privatbestellung
-  const p = KATALOG.find((x) => !x.varianten.length && !x.preis_ab && !x.mindestwert && !(x.optionen && Object.keys(x.optionen).length));
-  const r = pruefen({ ...KUNDE, sku: p.sku, menge: 1, kundentyp: "privat" });
+  const p = KATALOG.find((x) => !x.mindermenge && x.varianten.length && !(x.optionen && Object.keys(x.optionen).length));
+  const pv = { sku: p.sku, variante: p.varianten[0].sku };
+  const haendler = KATALOG.find((x) => x.mindermenge && !x.varianten.length && !x.preis_ab && !x.mindestwert && !(x.optionen && Object.keys(x.optionen).length));
+  if (PRIVAT) assert.match(pruefen({ ...KUNDE, sku: haendler.sku, menge: 50, kundentyp: "privat" }).fehler, /nur für Firmen/);
+  const r = pruefen({ ...KUNDE, ...pv, menge: 1, kundentyp: "privat" });
   if (PRIVAT) assert.ok(!r.fehler); else assert.match(r.fehler, /Gewerbekunden/);
-  if (PRIVAT) assert.match(pruefen({ ...KUNDE, sku: p.sku, menge: 1, kundentyp: "privat", land: "Österreich" }).fehler, /Deutschland/);
+  if (PRIVAT) assert.match(pruefen({ ...KUNDE, ...pv, menge: 1, kundentyp: "privat", land: "Österreich" }).fehler, /Deutschland/);
+});
+
+test("Online-Widerruf: Pflichtfelder, Eingangsbestätigung an Kunde mit Zeit, Kopie an Vertrieb", async () => {
+  const { widerrufPruefen, widerrufSenden } = await import("../src/widerruf.js");
+  assert.match(widerrufPruefen({ name: "", bestellnummer: "BF-1", email: "a@b.de" }).fehler, /Namen/);
+  assert.match(widerrufPruefen({ name: "Max", bestellnummer: "", email: "a@b.de" }).fehler, /Bestellnummer/);
+  assert.match(widerrufPruefen({ name: "Max", bestellnummer: "BF-1", email: "x" }).fehler, /E-Mail/);
+  const w = widerrufPruefen({ name: "Max", bestellnummer: "bf-20261130-ab12", email: "max@example.com" });
+  assert.equal(w.bestellnummer, "BF-20261130-AB12");
+  const mails = [];
+  const abruf = async (_, o) => { mails.push(JSON.parse(o.body)); return new Response("{}", { status: 200 }); };
+  const env = { RESEND_API_KEY: "x", KUNDEN_ABSENDER: "k@x", ABSENDER: "a@x", BESTELL_EMAIL: "sales@x" };
+  const zeit = await widerrufSenden(env, w, { abruf, jetzt: new Date("2026-11-30T17:42:07Z") });
+  assert.equal(zeit, "30.11.2026, 18:42:07 Uhr");
+  assert.equal(mails.length, 2);
+  assert.deepEqual(mails[0].to, ["max@example.com"]);
+  assert.match(mails[0].text, /18:42:07/);
+  assert.match(mails[0].text, /BF-20261130-AB12/);
+  assert.deepEqual(mails[1].to, ["sales@x"]);
 });

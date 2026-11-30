@@ -13,6 +13,7 @@ Aufruf: python3 werkzeuge/build_ki.py
 import base64
 import csv
 import gzip
+import html
 import json
 import re
 import shutil
@@ -232,6 +233,10 @@ def vk(x):
 
 
 MWST = "inkl. MwSt." if PRIVAT else "netto"
+# Lieferzeit (Pflichtangabe für Verbraucher); ohne Eintrag gilt die AGB-Angabe „bis zu 10 Werktage“
+LIEFERZEIT = CFG.get("lieferzeit") or "bis zu 10 Werktage nach Zahlungseingang"
+# Online-Widerruf (§ 356a BGB): von jeder Seite erreichbar, hervorgehoben im Fuß
+WIDERRUFEN_KNOPF = '<a class="bf-widerrufen" href="/vertrag-widerrufen/">Vertrag widerrufen</a>' if PRIVAT else ""
 STEUER_ZEILE = "inkl. 19 % MwSt., zzgl." if PRIVAT else "netto pro Stück, zzgl. MwSt. und"
 
 
@@ -296,7 +301,7 @@ def seitenrahmen(titel, inhalt, beschreibung="", kopf="", feld="bone", pfad="", 
 <div class="bf-fuss-kopf"><a class="bf-wortmarke" href="/">beinundfuß.de</a><p>Stellfüße, Einschlagfüße und Maschinenfüße mit festem {"Preis" if PRIVAT else "Nettopreis"}. Ein Angebot von TS Systemtechnik, Pfungstadt.</p></div>
 <div class="bf-fuss-raster">
 <nav class="bf-fuss-links" aria-label="Seite"><a href="/#berater">Berater</a><a href="/#einsaetze">Anwendung</a><a href="/#kontakt">Kontakt</a><a href="/produkte/">Alle Produkte</a><a href="/versandkosten/">Versandkosten</a></nav>
-<nav class="bf-fuss-links" aria-label="Rechtliches"><a href="/kontakt/">Kontaktseite</a><a href="/impressum/">Impressum</a><a href="/datenschutz/">Datenschutz</a>{b.AGB_LINK}{WIDERRUF_LINK}</nav>
+<nav class="bf-fuss-links" aria-label="Rechtliches"><a href="/kontakt/">Kontaktseite</a><a href="/impressum/">Impressum</a><a href="/datenschutz/">Datenschutz</a>{b.AGB_LINK}{WIDERRUF_LINK}{WIDERRUFEN_KNOPF}</nav>
 <div class="bf-fuss-adresse"><p>{e(CFG['betreiber_zeile'])}<br>TS Systemtechnik, Pfungstadt</p><p><a href="mailto:{mail}">{mail}</a></p></div>
 </div>
 <div class="bf-fuss-ende"><p>{"Alle Preise inkl. 19 % MwSt. zzgl. " if PRIVAT else "Alle Preise netto zzgl. MwSt. und "}<a href="/versandkosten/">Versand</a>.{" Verkauf an Firmen und Privatkunden." if PRIVAT else " Verkauf an Gewerbetreibende."}</p><a class="bf-knopf bf-knopf-klein" href="#inhalt">Nach oben</a></div>
@@ -486,7 +491,7 @@ Ihre Eingaben gehen zur Beantwortung an Anthropic, siehe <a href="/datenschutz/"
 </form>
 </section>
 <dialog id="ki-bestellen" class="ki-dialog"></dialog>
-<script>window.bfKi = {{ api: "{e(api)}", basis: "", email: "{mail}", bank: {json.dumps(CFG.get("bank") or {{}}, ensure_ascii=False).replace("<", "\\u003c")}, privat: {"true" if PRIVAT else "false"} }};</script>
+<script>window.bfKi = {{ api: "{e(api)}", basis: "", email: "{mail}", bank: {json.dumps(CFG.get("bank") or {{}}, ensure_ascii=False).replace("<", "\\u003c")}, privat: {"true" if PRIVAT else "false"}, lieferzeit: {json.dumps(LIEFERZEIT, ensure_ascii=False)} }};</script>
 <script src="/assets/ki.js" defer></script>""", kopf=kopf,
         beschreibung=f"{anzahl} Stellfüße, Einschlagfüße, Stellbeine und Gelenkfüße mit festem {"Preis" if PRIVAT else "Nettopreis"}, Gewinde {z['gew_min']} bis {z['gew_max']}. "
                      "Anwendung beschreiben, passenden Fuß finden und direkt bestellen.")
@@ -616,6 +621,17 @@ def produktseite(p, verwandte, mehrzahl):
             + '</p><p class="pr-notiz">Ein Klick öffnet das Bestellformular mit dieser Auswahl.</p>' for m, w in optionen.items())
     mehr = "".join(f'<li><a href="{produkt_url(q)}"><span>{e(seo_name(q))}</span><span class="pr-zahl">{preis_ab_text(q)}</span></a></li>'
                    for q in verwandte)
+    # Produktsicherheit (GPSR, Rechts-Thread 30.11.2026): Hersteller mit Post- und E-Mail-Adresse und Typbezeichnung,
+    # Pflicht beim Verkauf an Verbraucher. Nur eigene T&S-Ware; Händlerware ist mit Privatkunden-Schalter nur für Firmen.
+    gpsr = ""
+    if PRIVAT and not p.get("vergleich"):
+        typen = ", ".join(v["sku"] for v in p["varianten"]) or p["sku"]
+        gpsr = (f'<h2>Hersteller und Produktsicherheit</h2><div class="pr-tabelle"><table class="pr-daten"><tbody>'
+                f'<tr><th scope="row">Hersteller</th><td>T&amp;S Systemtechnik GmbH<br>Am Hintergraben 26, 64319 Pfungstadt, Deutschland<br>'
+                f'<a href="mailto:{e(CFG["anfrage_email"])}">{e(CFG["anfrage_email"])}</a></td></tr>'
+                f'<tr><th scope="row">Typ / Artikelnummer</th><td>{e(typen)}</td></tr>'
+                f'<tr><th scope="row">Sicherheitshinweis</th><td>Nur für den beschriebenen Zweck und innerhalb der angegebenen Traglast verwenden.</td></tr>'
+                f'</tbody></table></div>')
     inhalt = f"""<article class="pr-seite" data-feld="weiss">
 <nav class="pr-krumen" aria-label="Brotkrumen"><a href="/">Startseite</a> / <a href="/produkte/">Produkte</a> / <a href="{kat_url(bauform)}">{e(mehrzahl)}</a></nav>
 <div class="pr-kopf">
@@ -625,11 +641,11 @@ def produktseite(p, verwandte, mehrzahl):
 <p class="pr-kurz">{e(p['kurz'])}</p>
 <p class="pr-preis">{preis_ab_text(p)} <span>{STEUER_ZEILE} <a href="/versandkosten/">Versand</a></span></p>{netto_zeile(p)}
 <p class="pr-aktionen"><a class="bf-knopf bf-knopf-gelb bf-knopf-gross" href="{bestellen}">Bestellen</a><a class="bf-knopf bf-knopf-rand bf-knopf-gross" href="{fragen}">Berater fragen</a></p>
-<p class="pr-notiz">{"Für Firmen und Privatkunden. Privatkunden haben ein 14-tägiges Widerrufsrecht." if PRIVAT else "Verkauf an Gewerbetreibende."} Verbindlich wird die Bestellung mit unserer Auftragsbestätigung.</p>
+<p class="pr-notiz">{"Lieferzeit: " + e(LIEFERZEIT) + ". " if PRIVAT else ""}{("Nur für Firmen bestellbar." if p.get("vergleich") else "Für Firmen und Privatkunden. Privatkunden haben ein 14-tägiges Widerrufsrecht.") if PRIVAT else "Verkauf an Gewerbetreibende."} Verbindlich wird die Bestellung mit unserer Auftragsbestätigung.</p>
 </div>
 </div>
 <div class="pr-details">
-<div>{ausf}<h2>Technische Daten</h2><div class="pr-tabelle"><table class="pr-daten"><tbody>{daten}</tbody></table></div></div>
+<div>{ausf}<h2>Technische Daten</h2><div class="pr-tabelle"><table class="pr-daten"><tbody>{daten}</tbody></table></div>{gpsr}</div>
 {f'<aside><h2>Weitere {e(mehrzahl)}</h2><ul class="pr-liste">{mehr}</ul></aside>' if mehr else ''}
 </div>
 </article>"""
@@ -781,6 +797,65 @@ def versandseite():
                         beschreibung="Versandkosten von beinundfuß.de: Deutschland pauschal pro Bestellung, Europa mit GLS ab Pfungstadt nach Gewicht.")
 
 
+def widerrufseite():
+    """Online-Widerruf nach § 356a BGB: Schritt 1 Angaben, Schritt 2 „Widerruf bestätigen“, dann Eingangsbestätigung per Mail."""
+    SEITEN.append(("vertrag-widerrufen/", "0.1"))
+    api = e(CFG.get("ki_api", ""))
+    mail = e(CFG["anfrage_email"])
+    inhalt = f"""<article class="pr-seite bf-widerruf-seite" data-feld="weiss">
+<h1>Vertrag widerrufen</h1>
+<p class="pr-kurz">Als Verbraucher können Sie Ihre Bestellung innerhalb von 14 Tagen ohne Angabe von Gründen widerrufen. Details stehen in der <a href="/widerruf/">Widerrufsbelehrung</a>.</p>
+<form id="wd-form" class="wd-form" novalidate>
+<div id="wd-schritt1">
+<label>Name *<input name="name" autocomplete="name" maxlength="120" required></label>
+<label>Bestellnummer *<input name="bestellnummer" maxlength="40" placeholder="z. B. BF-20261130-AB12" required></label>
+<label>E-Mail-Adresse *<input name="email" type="email" autocomplete="email" maxlength="160" required></label>
+<label>Grund (freiwillig)<textarea name="grund" rows="3" maxlength="1000"></textarea></label>
+<label class="bf-unsichtbar" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
+<button class="bf-knopf bf-knopf-gelb bf-knopf-gross" type="submit">Weiter</button>
+</div>
+<div id="wd-schritt2" hidden>
+<h2>Bitte prüfen</h2>
+<p>Hiermit widerrufe ich den Vertrag zur Bestellung <strong id="wd-nr"></strong>.</p>
+<dl class="wd-liste"><dt>Name</dt><dd id="wd-name"></dd><dt>E-Mail</dt><dd id="wd-email"></dd><dt>Grund</dt><dd id="wd-grund"></dd></dl>
+<p class="wd-knoepfe"><button class="bf-knopf bf-knopf-gelb bf-knopf-gross" type="button" id="wd-ok">Widerruf bestätigen</button>
+<button class="bf-knopf bf-knopf-rand bf-knopf-gross" type="button" id="wd-zurueck">Zurück</button></p>
+</div>
+<p id="wd-meldung" class="pr-notiz" aria-live="polite"></p>
+</form>
+<div id="wd-fertig" hidden><h2>Ihr Widerruf ist eingegangen</h2><p>Eingang: <strong id="wd-zeit"></strong>. Sie bekommen dazu sofort eine Bestätigung per E-Mail.</p></div>
+<p class="pr-notiz">Sie können auch per E-Mail an <a href="mailto:{mail}">{mail}</a> oder per Brief an T&amp;S Systemtechnik GmbH, Am Hintergraben 26, 64319 Pfungstadt widerrufen.</p>
+</article>
+<script>
+(function () {{
+  var f = document.getElementById("wd-form"), s1 = document.getElementById("wd-schritt1"), s2 = document.getElementById("wd-schritt2");
+  var m = document.getElementById("wd-meldung"), ok = document.getElementById("wd-ok"), api = "{api}";
+  function wert(n) {{ return f.elements[n].value.trim(); }}
+  f.addEventListener("submit", function (ev) {{
+    ev.preventDefault(); m.textContent = "";
+    if (!f.reportValidity()) return;
+    document.getElementById("wd-nr").textContent = wert("bestellnummer").toUpperCase();
+    document.getElementById("wd-name").textContent = wert("name");
+    document.getElementById("wd-email").textContent = wert("email");
+    document.getElementById("wd-grund").textContent = wert("grund") || "keine Angabe";
+    s1.hidden = true; s2.hidden = false; ok.focus();
+  }});
+  document.getElementById("wd-zurueck").addEventListener("click", function () {{ s2.hidden = true; s1.hidden = false; }});
+  ok.addEventListener("click", function () {{
+    if (!api) {{ m.textContent = "Bitte widerrufen Sie per E-Mail an {mail}."; return; }}
+    ok.disabled = true; m.textContent = "Wird gesendet …";
+    var d = {{ name: wert("name"), bestellnummer: wert("bestellnummer"), email: wert("email"), grund: wert("grund"), website: wert("website") }};
+    fetch(api.replace(/\\/$/, "") + "/widerruf", {{ method: "POST", headers: {{ "Content-Type": "application/json" }}, body: JSON.stringify(d) }})
+      .then(function (r) {{ return r.json().then(function (x) {{ if (!r.ok) throw new Error(x.fehler || "Fehler"); return x; }}); }})
+      .then(function (x) {{ f.hidden = true; document.getElementById("wd-zeit").textContent = x.eingang; document.getElementById("wd-fertig").hidden = false; }})
+      .catch(function (err) {{ m.textContent = (err.message !== "Failed to fetch" ? err.message : "Keine Verbindung.") + " Sie können auch per E-Mail an {mail} widerrufen."; ok.disabled = false; }});
+  }});
+}})();
+</script>"""
+    return seitenrahmen("Vertrag widerrufen | beinundfuß.de", inhalt, pfad="vertrag-widerrufen/", kopf=PRODUKT_CSS,
+                        beschreibung="Online-Widerruf für Verbraucher: Bestellung bei beinundfuß.de widerrufen.")
+
+
 def main():
     produkte = b.produkte_laden()
     neutral(produkte)
@@ -883,6 +958,18 @@ def main():
                 continue
             raise SystemExit(f"Rechtstext fehlt: {datei}")
         schreibe(pfad, textseite(titel, datei.read_text(encoding="utf-8"), f"{pfad}/", prio="0.1"))
+    # Widerrufsbelehrung als Text für die Kundenmail an Privatkunden (muss in der Mail selbst stehen, ein Link reicht nicht)
+    wd = b.RECHT / "widerruf.html"
+    belehrung = ""
+    if wd.exists():
+        roh = wd.read_text(encoding="utf-8")
+        roh = re.sub(r"</(p|h2|h3|li)>", "\n", roh)
+        roh = re.sub(r"<h[23][^>]*>", "\n", roh)
+        belehrung = "\n".join(z.strip() for z in html.unescape(re.sub(r"<[^>]+>", "", roh)).splitlines()).strip()
+        belehrung = re.sub(r"\n{3,}", "\n\n", belehrung)
+    (ROOT / "ki/worker/src/widerrufsbelehrung.json").write_text(json.dumps({"text": belehrung}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    if PRIVAT:
+        schreibe("vertrag-widerrufen", widerrufseite())
     # Statistik für Lenn (anonyme Zählung, Bericht nur mit Schlüssel); nicht in der Sitemap, noindex
     schreibe("statistik", seitenrahmen("Statistik | beinundfuß.de", '<article class="pr-seite" data-feld="weiss"><h1>Statistik</h1>'
         '<p class="pr-kurz">Besucher, Berater und Bestellungen als Tagessummen. Gezählt wird ohne Cookies und ohne Personenbezug.</p>'

@@ -6,6 +6,8 @@ import BEZUGSQUELLEN from "./bezugsquellen.json" with { type: "json" };
 import VERSAND from "./versandkosten.json" with { type: "json" };
 import { zahlungsZeilen, betrag } from "./bezahlen.js";
 import { PRIVAT, brutto } from "./preise.js";
+// Text der Widerrufsbelehrung samt Muster-Formular, erzeugt von werkzeuge/build_ki.py aus daten/rechtstexte/widerruf.html
+import BELEHRUNG from "./widerrufsbelehrung.json" with { type: "json" };
 
 // Lieferländer aus der Versandtabelle; EU-Ausland nur mit USt-IdNr. (Lieferung ohne deutsche MwSt.)
 const LAENDER = new Map([["Deutschland", { eu: true }], ...VERSAND.europa.laender.map((l) => [l.land, l])]);
@@ -54,6 +56,8 @@ export function pruefen(d) {
   k.kundentyp = d.kundentyp === "privat" ? "privat" : "firma";
   if (k.kundentyp === "privat") {
     if (!PRIVAT) return { fehler: "Wir verkaufen derzeit nur an Gewerbekunden." };
+    // Händlerware ohne Herstellerangaben für Verbraucher (GPSR): nur für Firmen bestellbar
+    if (p.mindermenge) return { fehler: "Dieser Artikel ist nur für Firmen bestellbar." };
     if ((d.land ?? "Deutschland") !== "Deutschland") return { fehler: "Als Privatkunde liefern wir derzeit nur innerhalb Deutschlands." };
     k.firma = ""; k.ust_id = "";
   } else if (PRIVAT && d.kundentyp === "firma" && !k.firma) return { fehler: "Bitte den Firmennamen angeben oder „Privatperson“ wählen." };
@@ -287,7 +291,8 @@ export function kundenText(nr, b, env, zahlung = null) {
 }
 
 // Verbraucher: Hinweis auf das Widerrufsrecht mit Link auf die Widerrufsbelehrung (Text vom Rechts-Thread)
-const WIDERRUF_HINWEIS = "Als Verbraucher haben Sie ein 14-tägiges Widerrufsrecht. Die Widerrufsbelehrung und das Muster-Widerrufsformular finden Sie unter https://beinundfuss.de/widerruf/";
+const WIDERRUF_HINWEIS = "Als Verbraucher haben Sie ein 14-tägiges Widerrufsrecht. Online widerrufen: https://beinundfuss.de/vertrag-widerrufen/" +
+  (BELEHRUNG.text ? `\n\nWIDERRUFSBELEHRUNG UND MUSTER-WIDERRUFSFORMULAR\n\n${BELEHRUNG.text}` : "\nWiderrufsbelehrung: https://beinundfuss.de/widerruf/");
 
 // HTML-Fassung der Kundenmail (Lenn, 20.11.2026: "hübsch machen"). Nur Tabellen und Inline-Styles, damit Outlook sie sauber zeigt;
 // keine Bilder (Outlook blockiert sie oft), Farben wie im Shop (dunkel #111827, gelb #fece14). Inhalt wie kundenText.
@@ -372,7 +377,9 @@ export function kundenHtml(nr, b, env, zahlung = null) {
     ueberschrift("ZAHLUNG") + zahlteil +
     `<div style="height:16px;line-height:16px">&nbsp;</div>` +
     absatz(H(schluss), ";font-size:14px;color:#4b5563") +
-    (k.kundentyp === "privat" ? absatz('Als Verbraucher haben Sie ein 14-tägiges Widerrufsrecht. <a href="https://beinundfuss.de/widerruf/" style="color:#111827">Widerrufsbelehrung und Muster-Widerrufsformular</a>', ";font-size:14px;color:#4b5563") : "") +
+    (k.kundentyp === "privat" ? absatz('Als Verbraucher haben Sie ein 14-tägiges Widerrufsrecht. <a href="https://beinundfuss.de/vertrag-widerrufen/" style="color:#111827">Vertrag online widerrufen</a>', ";font-size:14px;color:#4b5563") +
+      (BELEHRUNG.text ? ueberschrift("WIDERRUFSBELEHRUNG UND MUSTER-WIDERRUFSFORMULAR") +
+        BELEHRUNG.text.split(/\n{2,}/).map((t) => absatz(H(t).replace(/\n/g, "<br>"), ";font-size:13px;line-height:19px;color:#374151")).join("") : "") : "") +
     absatz("Fragen? Antworten Sie einfach auf diese Mail.") +
     absatz("Mit freundlichen Grüßen<br><b>Bein und Fuss</b>", ";margin-top:20px") +
     `</td></tr>` +

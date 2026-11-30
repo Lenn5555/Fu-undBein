@@ -454,12 +454,14 @@
       typFeld = el("fieldset", "ki-wahl-gruppe ki-kundentyp");
       typFeld.appendChild(el("legend", null, "Sie bestellen als"));
       var typReihe = el("div", "ki-pillen");
-      [["privat", "Privatperson"], ["firma", "Firma"]].forEach(function (x, i) {
+      // Händlerware ist nur für Firmen bestellbar (Herstellerangaben nach GPSR fehlen)
+      [["privat", "Privatperson"], ["firma", "Firma"]].filter(function (x) { return !(p.mindermenge && x[0] === "privat"); }).forEach(function (x, i) {
         var l = el("label", "ki-pille"), r = el("input");
         r.type = "radio"; r.name = "kundentyp"; r.value = x[0]; r.checked = i === 0;
         l.appendChild(r); l.appendChild(el("span", null, x[1])); typReihe.appendChild(l);
       });
       typFeld.appendChild(typReihe);
+      if (p.mindermenge) typFeld.appendChild(el("p", "ki-kurz", "Dieser Artikel ist nur für Firmen bestellbar."));
       f.appendChild(typFeld);
     }
     var firmaFeld = zeile("Firma", "firma", "text", false, { autocomplete: "organization" });
@@ -560,6 +562,32 @@
     f.appendChild(zl);
     var meldung = el("p", "ki-meldung");
     f.appendChild(meldung);
+    // Übersicht direkt über dem Bestellknopf (§ 312j BGB): Artikel, Ausführung, Menge, Gesamtpreis inkl. Versand, Lieferzeit
+    var uebersicht = el("div", "ki-uebersicht"); uebersicht.hidden = !PRIVAT;
+    f.appendChild(uebersicht);
+    function uebersichtZeigen() {
+      if (!PRIVAT) return;
+      var v = wahl.variante(), n = parseInt(menge.value, 10) || 0, land = f.elements.land ? f.elements.land.value : "Deutschland";
+      uebersicht.textContent = "";
+      uebersicht.appendChild(el("strong", null, "Ihre Bestellung"));
+      var w = wahl.werte(), opt = Object.keys(w.optionen || {}).map(function (m) { return m + " " + w.optionen[m]; }).join(", ");
+      var zeilen = [p.name, v ? "Ausführung: " + v.ausfuehrung : (opt ? "Auswahl: " + opt : ""), "Menge: " + n + " Stück"];
+      if (!v && p.varianten.length) zeilen.push("Bitte eine Ausführung wählen.");
+      else {
+        var st = v ? v.preis : p.preis, pa = pauschale(land), zu = zuschlag(p, Math.round(st * n * 100) / 100);
+        if (istPrivat() && pa != null) {
+          var g = bruttoCent(st) * n + (zu ? bruttoCent(zu) : 0) + bruttoCent(pa);
+          zeilen.push("Gesamtpreis: " + euro(g / 100) + " inkl. MwSt. und Versand" + (zu ? " (mit Mindermengenzuschlag)" : ""));
+        } else if (pa != null) {
+          var nt = Math.round(st * n * 100) + Math.round(zu * 100) + Math.round(pa * 100);
+          zeilen.push("Gesamtpreis: " + euro((nt + Math.round(nt * MWST)) / 100) + " inkl. MwSt. und Versand (" + euro(nt / 100) + " netto)");
+        } else zeilen.push("Warenwert " + euro(st * n) + " netto, Versand nach Gewicht (folgt mit der Auftragsbestätigung)");
+      }
+      zeilen.push("Lieferzeit: " + (cfg.lieferzeit || "bis zu 10 Werktage nach Zahlungseingang"));
+      zeilen.filter(Boolean).forEach(function (t) { uebersicht.appendChild(el("span", null, t)); });
+    }
+    f.addEventListener("change", uebersichtZeigen); menge.addEventListener("input", uebersichtZeigen);
+    versandLaden().then(uebersichtZeigen, function () {});
     var knoepfe = el("div", "ki-knoepfe");
     var ab = el("button", "btn btn-hell", "Abbrechen"); ab.type = "button";
     ab.addEventListener("click", function () { dialog.close(); });
@@ -663,7 +691,7 @@
     zs.addEventListener("change", zahlungZeigen);
     f.addEventListener("change", function (ev) { if (ev.target !== zs) zahlungZeigen(); });
     menge.addEventListener("input", zahlungZeigen);
-    zahlungZeigen();
+    zahlungZeigen(); uebersichtZeigen();
     Promise.all([bezahlenLaden(), versandLaden().catch(function () {})]).then(function (x) { info = x[0] || { aktiv: false }; zahlungZeigen(); });
 
     f.addEventListener("submit", function (ev) {

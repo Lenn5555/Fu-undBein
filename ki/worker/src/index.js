@@ -5,7 +5,7 @@
 // Geheimnisse (ANTHROPIC_API_KEY, RESEND_API_KEY) liegen als Worker-Secrets bei Cloudflare, nie im Browser.
 import Anthropic from "@anthropic-ai/sdk";
 import { beraten, neuerClient } from "./berater.js";
-import { pruefen, bestellnummer, mailText, bezugsquelle, senden, kundeBenachrichtigen } from "./bestellung.js";
+import { pruefen, bestellnummer, mailText, bezugsquelle, senden, kundeBenachrichtigen, mailHtml } from "./bestellung.js";
 import { meldungPruefen, bestellEintraege, bericht, schluesselPasst } from "./statistik.js";
 import { zaehlerVon } from "./zaehler.js";
 import { aktiv, bezahlbar, anlegen, abschliessen, betrag } from "./bezahlen.js";
@@ -17,6 +17,7 @@ export { Lager } from "./lager.js";
 import { lagerVon } from "./lager.js";
 import { lagerArtikel, lagerFehler, TS_ARTIKEL } from "./lagerkern.js";
 import { lagerEingang } from "./eingang.js";
+import { widerrufPruefen, widerrufSenden } from "./widerruf.js";
 
 const MAX_NACHRICHTEN = 30;
 const MAX_ZEICHEN = 1500;
@@ -102,7 +103,7 @@ export default {
     if (request.method === "GET" && pfad === "/bezahlen") {
       return antwort(aktiv(env) ? { aktiv: true, client_id: env.PAYPAL_CLIENT_ID, sandbox: env.PAYPAL_SANDBOX === "ja" } : { aktiv: false }, 200, herkunft);
     }
-    if (request.method !== "POST" || !["/beraten", "/bestellen", "/zaehlen", "/bezahlen/start", "/bezahlen/abschluss"].includes(pfad)) return antwort({ fehler: "Nicht gefunden." }, 404, herkunft);
+    if (request.method !== "POST" || !["/beraten", "/bestellen", "/zaehlen", "/bezahlen/start", "/bezahlen/abschluss", "/widerruf"].includes(pfad)) return antwort({ fehler: "Nicht gefunden." }, 404, herkunft);
     if (!herkunft) return antwort({ fehler: "Nicht erlaubt." }, 403, null);
     if (await gebremst(env, request, pfad)) return antwort({ fehler: "Zu viele Anfragen. Bitte kurz warten." }, 429, herkunft);
 
@@ -119,6 +120,20 @@ export default {
       if (!eintraege) return antwort({ fehler: "Ungültige Meldung." }, 400, herkunft);
       zaehlen(env, ctx, eintraege);
       return antwort({ ok: true }, 200, herkunft);
+    }
+
+    // Online-Widerruf (§ 356a BGB): Eingangsbestätigung an den Kunden, Kopie an den Vertrieb
+    if (pfad === "/widerruf") {
+      const w = widerrufPruefen(daten);
+      if (w.fehler) return antwort(w, 400, herkunft);
+      if (!env.RESEND_API_KEY) return antwort({ fehler: `Bitte widerrufen Sie per E-Mail an ${env.BESTELL_EMAIL}.` }, 503, herkunft);
+      try {
+        const eingang = await widerrufSenden(env, w, { mailHtml });
+        return antwort({ ok: true, eingang }, 200, herkunft);
+      } catch (err) {
+        console.error("Widerruf:", err);
+        return antwort({ fehler: `Der Widerruf konnte nicht übermittelt werden. Bitte widerrufen Sie per E-Mail an ${env.BESTELL_EMAIL}.` }, 502, herkunft);
+      }
     }
 
     if (pfad === "/beraten") {

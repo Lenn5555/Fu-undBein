@@ -434,3 +434,19 @@ h3 { font-size: var(--step-h3); line-height: 1.25; }
   .kb-herkunft-innen { grid-template-columns: 1fr; gap: 24px; }
   .kb-karte-feld { width: 150px; justify-self: start; }
 }
+
+/* Privatkunden (Lenn, 30.11.2026): Übersicht über dem Bestellknopf, Online-Widerruf */
+.ki-uebersicht { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; margin: 8px 0 4px; background: var(--hell); border-left: 4px solid var(--gelb); border-radius: var(--r-klein); font-size: 15px; }
+.ki-uebersicht strong { font-size: 16px; margin-bottom: 2px; }
+.bf-fuss-links a.bf-widerrufen { color: var(--dunkel); background: var(--gelb); padding: 4px 12px; border-radius: var(--r-klein); font-weight: 600; text-decoration: none; }
+.bf-fuss-links a.bf-widerrufen:hover { color: var(--dunkel); background: var(--gelb-tief); text-decoration: none; }
+.wd-form { display: grid; gap: 16px; max-width: 560px; margin-top: 24px; }
+.wd-form label { display: grid; gap: 6px; font-weight: 600; font-size: 15px; }
+.wd-form input, .wd-form textarea { font: inherit; font-weight: 400; padding: 12px 14px; border: 1px solid var(--linie); border-radius: var(--r-klein); }
+#wd-schritt1, #wd-schritt2 { display: grid; gap: 16px; }
+#wd-schritt1[hidden], #wd-schritt2[hidden] { display: none; }
+.wd-liste { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; }
+.wd-liste dt { color: var(--muted); }
+.wd-liste dd { margin: 0; }
+.wd-knoepfe { display: flex; flex-wrap: wrap; gap: 12px; }
+#wd-fertig { margin-top: 24px; padding: 20px 24px; background: #dcfce7; border-radius: var(--r); max-width: 560px; }

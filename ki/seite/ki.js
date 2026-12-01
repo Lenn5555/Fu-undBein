@@ -55,8 +55,13 @@
   // auf dem Server (ki/worker/src/preise.js): ganze Cent, kaufmännisch gerundet.
   var PRIVAT = !!cfg.privat;
   function bruttoCent(netto) { return Math.floor((Math.round(netto * 100) * 119 + 50) / 100); }
-  function vk(netto) { return PRIVAT ? bruttoCent(netto) / 100 : netto; }
-  var MWST_TEXT = PRIVAT ? " inkl. MwSt." : " zzgl. MwSt.";
+  // Umschalter „Privat | Firma“ im Kopf (Lenn, 01.12.2026): Firma zeigt netto, Privat (Standard) brutto
+  function firmaAnsicht() { return PRIVAT && document.documentElement.dataset.ansicht === "firma"; }
+  function bruttoAnzeige() { return PRIVAT && !firmaAnsicht(); }
+  function vk(netto) { return bruttoAnzeige() ? bruttoCent(netto) / 100 : netto; }
+  function mwstText() { return bruttoAnzeige() ? " inkl. MwSt." : " zzgl. MwSt."; }
+  var preisNeu = [];
+  window.addEventListener("bf-ansicht", function () { preisNeu.forEach(function (f) { f(); }); });
   function bildUrl(b) {
     return b && b.charAt(0) === "/" && b.charAt(1) !== "/" ? (cfg.basis || "") + b : b;
   }
@@ -65,8 +70,8 @@
     var min = Math.min.apply(null, w);
     var max = Math.max.apply(null, w);
     // Feste Preise (Lenn, 09.11.2026): Spanne statt „ab“; „ab“ nur noch bei Serien ohne gesicherten Preis je Ausführung
-    if (p.preis_ab) return "ab " + euro(vk(min)) + MWST_TEXT;
-    return (min === max ? euro(vk(min)) : euro(vk(min)).slice(0, -2) + " – " + euro(vk(max))) + MWST_TEXT;
+    if (p.preis_ab) return "ab " + euro(vk(min)) + mwstText();
+    return (min === max ? euro(vk(min)) : euro(vk(min)).slice(0, -2) + " – " + euro(vk(max))) + mwstText();
   }
   function speichern() {
     try { sessionStorage.setItem("bf-ki", JSON.stringify({ verlauf: verlauf, karten: karten })); } catch (e) { /* egal */ }
@@ -101,11 +106,12 @@
       lagerZeile.textContent = n === null ? "" : lagerText(n);
       lagerZeile.classList.toggle("ki-lager-leer", n === 0);
     }
-    var wahl = auswahlFelder(p, function () {
+    function preisZeigen() {
       var v = wahl.variante();
-      preis.textContent = v ? euro(vk(v.preis)) + (PRIVAT ? " pro Stück inkl. MwSt." : " netto pro Stück") : preisText(p);
-      lagerZeigen();
-    });
+      preis.textContent = v ? euro(vk(v.preis)) + (bruttoAnzeige() ? " pro Stück inkl. MwSt." : " netto pro Stück") : preisText(p);
+    }
+    var wahl = auswahlFelder(p, function () { preisZeigen(); lagerZeigen(); });
+    preisNeu.push(preisZeigen);
     if (wahl.feld) t.appendChild(wahl.feld);
     t.appendChild(preis);
     t.appendChild(lagerZeile);
@@ -457,7 +463,8 @@
       // Händlerware ist nur für Firmen bestellbar (Herstellerangaben nach GPSR fehlen)
       [["privat", "Privatperson"], ["firma", "Firma"]].filter(function (x) { return !(p.mindermenge && x[0] === "privat"); }).forEach(function (x, i) {
         var l = el("label", "ki-pille"), r = el("input");
-        r.type = "radio"; r.name = "kundentyp"; r.value = x[0]; r.checked = i === 0;
+        r.type = "radio"; r.name = "kundentyp"; r.value = x[0];
+        r.checked = p.mindermenge || firmaAnsicht() ? x[0] === "firma" : i === 0;
         l.appendChild(r); l.appendChild(el("span", null, x[1])); typReihe.appendChild(l);
       });
       typFeld.appendChild(typReihe);

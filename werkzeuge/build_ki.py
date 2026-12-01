@@ -244,9 +244,15 @@ def euro(x):
     return f"{x:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") + " €"
 
 
-def spanne(l):
+def doppelt(brutto, netto):
+    """Mit Privatkunden: beide Fassungen im HTML, der Umschalter „Privat | Firma“ im Kopf blendet eine aus
+    (html[data-ansicht]); Standard ist brutto, weil Verbraucher den Endpreis sehen müssen (PAngV). Lenn, 01.12.2026."""
+    return f'<span class="bf-b">{brutto}</span><span class="bf-n">{netto}</span>' if PRIVAT else netto
+
+
+def spanne(l, netto=False):
     """„0,35 bis 212,40 €“ für eine Gruppe von Produkten (statt „ab“, Lenn 09.11.2026)."""
-    w = [vk(x) for p in l for x in ([v["preis"] for v in p["varianten"]] or [p["preis"]]) if x]
+    w = [(x if netto else vk(x)) for p in l for x in ([v["preis"] for v in p["varianten"]] or [p["preis"]]) if x]
     return euro(min(w)) if min(w) == max(w) else f"{euro(min(w))[:-2]} bis {euro(max(w))}"
 
 
@@ -267,6 +273,18 @@ def kennzahlen(liste):
     return z
 
 
+# Umschalter Privat | Firma (Preise brutto oder netto), Wahl bleibt im Browser gespeichert
+ANSICHT_FRUEH = (';try{var a=localStorage.getItem("bf-ansicht");document.documentElement.dataset.ansicht=a==="firma"?"firma":"privat"}'
+                 'catch(e){document.documentElement.dataset.ansicht="privat"}') if PRIVAT else ""
+ANSICHT_KNOPF = ('<div class="bf-ansicht" role="group" aria-label="Preise anzeigen für">'
+                 '<button type="button" data-ansicht="privat">Privat</button><button type="button" data-ansicht="firma">Firma</button></div>'
+                 '<script>(function(){var h=document.documentElement;function z(){document.querySelectorAll(".bf-ansicht button").forEach(function(b){'
+                 'b.setAttribute("aria-pressed",String(b.dataset.ansicht===h.dataset.ansicht))})}'
+                 'document.querySelectorAll(".bf-ansicht button").forEach(function(b){b.addEventListener("click",function(){'
+                 'h.dataset.ansicht=b.dataset.ansicht;try{localStorage.setItem("bf-ansicht",b.dataset.ansicht)}catch(e){}z();'
+                 'window.dispatchEvent(new Event("bf-ansicht"))})});z()})()</script>') if PRIVAT else ""
+
+
 def seitenrahmen(titel, inhalt, beschreibung="", kopf="", feld="bone", pfad="", index=True, seite=None):
     """Eigener Rahmen der KI-Seite: feste helle Kopfleiste, dunkler Fuß mit Wortmarke."""
     # Seitenart für die anonyme Zählung (Einstiegsseite), siehe ki/seite/zaehlen.js
@@ -285,13 +303,13 @@ def seitenrahmen(titel, inhalt, beschreibung="", kopf="", feld="bone", pfad="", 
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="icon" href="/assets/favicon-48.png" sizes="48x48" type="image/png"><link rel="apple-touch-icon" href="/assets/favicon-180.png">
 <link rel="preload" href="/assets/fonts/poppins-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/ki.css">
-<script>document.documentElement.classList.add("js")</script>
+<script>document.documentElement.classList.add("js"){ANSICHT_FRUEH}</script>
 {kopf}</head>
 <body>
 <a class="bf-skip" href="#inhalt">Zum Inhalt</a>
 <header class="bf-kopf" data-feld="{feld}">
 <a class="bf-marke" href="/"><span class="bf-marke-zeichen" aria-hidden="true"></span>beinundfuß.de</a>
-<nav class="bf-nav" aria-label="Hauptmenü">{nav}</nav>
+<nav class="bf-nav" aria-label="Hauptmenü">{nav}</nav>{ANSICHT_KNOPF}
 <a class="bf-knopf bf-knopf-kopf" href="/#berater">Fuß finden</a>
 </header>
 <main id="inhalt">
@@ -304,7 +322,7 @@ def seitenrahmen(titel, inhalt, beschreibung="", kopf="", feld="bone", pfad="", 
 <nav class="bf-fuss-links" aria-label="Rechtliches"><a href="/kontakt/">Kontaktseite</a><a href="/impressum/">Impressum</a><a href="/datenschutz/">Datenschutz</a>{b.AGB_LINK}{WIDERRUF_LINK}{WIDERRUFEN_KNOPF}</nav>
 <div class="bf-fuss-adresse"><p>{e(CFG['betreiber_zeile'])}<br>TS Systemtechnik, Pfungstadt</p><p><a href="mailto:{mail}">{mail}</a></p></div>
 </div>
-<div class="bf-fuss-ende"><p>{"Alle Preise inkl. 19 % MwSt. zzgl. " if PRIVAT else "Alle Preise netto zzgl. MwSt. und "}<a href="/versandkosten/">Versand</a>.{" Verkauf an Firmen und Privatkunden." if PRIVAT else " Verkauf an Gewerbetreibende."}</p><a class="bf-knopf bf-knopf-klein" href="#inhalt">Nach oben</a></div>
+<div class="bf-fuss-ende"><p>{doppelt("Alle Preise inkl. 19 % MwSt. zzgl. ", "Alle Preise netto zzgl. MwSt. und ") if PRIVAT else "Alle Preise netto zzgl. MwSt. und "}<a href="/versandkosten/">Versand</a>.{" Verkauf an Firmen und Privatkunden." if PRIVAT else " Verkauf an Gewerbetreibende."}</p><a class="bf-knopf bf-knopf-klein" href="#inhalt">Nach oben</a></div>
 </footer>
 <script src="/assets/seite.js" defer></script>
 <script>window.bfZaehlen = {{ api: "{e(CFG.get('ki_api', ''))}", basis: "", seite: "{seite}" }};</script>
@@ -414,7 +432,7 @@ def _beraterseite(liste):
             continue
         bild = next((p["bild"] for p in l if p.get("bild", "").endswith(".jpg")), l[0].get("bild", ""))
         kacheln.append(f'<a class="kb-kat" href="{kat_url(bauform)}" data-rein><span class="kb-kat-bild"><img src="{e(bild)}" alt="{e(mehrzahl)}" loading="lazy"></span>'
-                       f'<span class="kb-kat-text"><strong>{e(mehrzahl)}</strong><span>{len(l)} {"Modell" if len(l) == 1 else "Modelle"}, {spanne(l)} {MWST}</span>'
+                       f'<span class="kb-kat-text"><strong>{e(mehrzahl)}</strong><span>{len(l)} {"Modell" if len(l) == 1 else "Modelle"}, {doppelt(spanne(l) + " inkl. MwSt.", spanne(l, True) + " netto")}</span>'
                        f'<span class="kb-kat-mehr">Alle ansehen →</span></span></a>')
     kat_kacheln = "".join(kacheln)
     kopf = strukturierte_daten(liste)
@@ -506,10 +524,10 @@ def netto_zeile(p):
     return f'<p class="pr-notiz pr-netto">Für Firmen: {"ab " if p["preis_ab"] else ""}{t} netto zzgl. MwSt.</p>'
 
 
-def preis_ab_text(p):
+def preis_ab_text(p, netto=False):
     """Fester Preis, bei Ausführungen mit verschiedenen Preisen die Spanne „6,77 – 12,40 €“.
     „ab“ nur noch bei Serien ohne gesicherten Preis je Ausführung (bis sie ausgeblendet sind)."""
-    w = [vk(x) for x in ([v["preis"] for v in p["varianten"]] or [p["preis"]])]
+    w = [(x if netto else vk(x)) for x in ([v["preis"] for v in p["varianten"]] or [p["preis"]])]
     if p["preis_ab"]:
         return "ab " + euro(min(w))
     return euro(min(w)) if min(w) == max(w) else f"{euro(min(w))[:-2]} – {euro(max(w))}"
@@ -603,12 +621,12 @@ def produktseite(p, verwandte, mehrzahl):
         mail = e(CFG["anfrage_email"])
         lager = (lambda v: f'<td class="pr-zahl pr-lager-spalte" hidden data-lager="{e(v["sku"])}" data-mail="{mail}" '
                            f'data-name="{e(seo_name(p) + ", " + v["ausfuehrung"])}"></td>') if ts else (lambda v: "")
-        zeilen = "".join(f'<tr><td>{e(v["ausfuehrung"])}</td><td class="pr-zahl">{euro(vk(v["preis"]))}</td>{lager(v)}'
+        zeilen = "".join(f'<tr><td>{e(v["ausfuehrung"])}</td><td class="pr-zahl">{doppelt(euro(vk(v["preis"])), euro(v["preis"]))}</td>{lager(v)}'
                          f'<td class="pr-zahl"><a class="pr-pille" href="/?bestellen={quote(p["sku"])}&amp;variante={quote(v["sku"])}#berater">Bestellen</a></td></tr>'
                          for v in p["varianten"])
         kopf_lager = '<th class="pr-zahl pr-lager-spalte" hidden>Lager</th>' if ts else ""
         ausf = (f'<h2>Ausführungen und Preise</h2><div class="pr-tabelle"><table><thead><tr><th>Ausführung</th>'
-                f'<th class="pr-zahl">{"Preis/Stück inkl. MwSt." if PRIVAT else "Preis netto/Stück"}</th>{kopf_lager}<th class="pr-zahl"><span class="bf-unsichtbar">Bestellen</span></th></tr></thead><tbody>{zeilen}</tbody></table></div>')
+                f'<th class="pr-zahl">{doppelt("Preis/Stück inkl. MwSt.", "Preis netto/Stück")}</th>{kopf_lager}<th class="pr-zahl"><span class="bf-unsichtbar">Bestellen</span></th></tr></thead><tbody>{zeilen}</tbody></table></div>')
         if ts:
             ausf += '<script src="/assets/bestand.js" defer></script>'
 
@@ -619,7 +637,7 @@ def produktseite(p, verwandte, mehrzahl):
         ausf += "".join(f'<h2>{e(m)} wählen</h2><p class="pr-wahl">' + "".join(
             f'<a class="pr-pille" href="/?bestellen={quote(p["sku"])}&amp;{quote("opt-" + m)}={quote(x)}#berater">{e(x)}</a>' for x in w)
             + '</p><p class="pr-notiz">Ein Klick öffnet das Bestellformular mit dieser Auswahl.</p>' for m, w in optionen.items())
-    mehr = "".join(f'<li><a href="{produkt_url(q)}"><span>{e(seo_name(q))}</span><span class="pr-zahl">{preis_ab_text(q)}</span></a></li>'
+    mehr = "".join(f'<li><a href="{produkt_url(q)}"><span>{e(seo_name(q))}</span><span class="pr-zahl">{doppelt(preis_ab_text(q), preis_ab_text(q, True))}</span></a></li>'
                    for q in verwandte)
     # Produktsicherheit (GPSR, Rechts-Thread 30.11.2026): Hersteller mit Post- und E-Mail-Adresse und Typbezeichnung,
     # Pflicht beim Verkauf an Verbraucher. Nur eigene T&S-Ware; Händlerware ist mit Privatkunden-Schalter nur für Firmen.
@@ -639,7 +657,7 @@ def produktseite(p, verwandte, mehrzahl):
 <div class="pr-info">
 <h1>{e(seo_name(p))}</h1>
 <p class="pr-kurz">{e(p['kurz'])}</p>
-<p class="pr-preis">{preis_ab_text(p)} <span>{STEUER_ZEILE} <a href="/versandkosten/">Versand</a></span></p>{netto_zeile(p)}
+<p class="pr-preis">{doppelt(preis_ab_text(p), preis_ab_text(p, True))} <span class="pr-preis-zusatz">{doppelt("inkl. 19 % MwSt., zzgl.", "netto pro Stück, zzgl. MwSt. und")} <a href="/versandkosten/">Versand</a></span></p>
 <p class="pr-aktionen"><a class="bf-knopf bf-knopf-gelb bf-knopf-gross" href="{bestellen}">Bestellen</a><a class="bf-knopf bf-knopf-rand bf-knopf-gross" href="{fragen}">Berater fragen</a></p>
 <p class="pr-notiz">{"Lieferzeit: " + e(LIEFERZEIT) + ". " if PRIVAT else ""}{("Nur für Firmen bestellbar." if p.get("vergleich") else "Für Firmen und Privatkunden. Privatkunden haben ein 14-tägiges Widerrufsrecht.") if PRIVAT else "Verkauf an Gewerbetreibende."} Verbindlich wird die Bestellung mit unserer Auftragsbestätigung.</p>
 </div>
@@ -665,8 +683,8 @@ def produktuebersicht(liste):
         l = sorted(gruppen.get(bauform, []), key=lambda q: (min_preis(q), q["name"]))
         if not l:
             continue
-        zeilen = "".join(f'<li><a href="{produkt_url(q)}"><span>{e(q["name"])}</span><span class="pr-zahl">{preis_ab_text(q)}</span></a></li>' for q in l[:10])
-        teile.append(f'<section id="{b.slug(bauform)}"><h2><a href="{kat_url(bauform)}">{e(mehrzahl)}</a> <span>{len(l)} Modelle, {spanne(l)}</span></h2>'
+        zeilen = "".join(f'<li><a href="{produkt_url(q)}"><span>{e(q["name"])}</span><span class="pr-zahl">{doppelt(preis_ab_text(q), preis_ab_text(q, True))}</span></a></li>' for q in l[:10])
+        teile.append(f'<section id="{b.slug(bauform)}"><h2><a href="{kat_url(bauform)}">{e(mehrzahl)}</a> <span>{len(l)} Modelle, {doppelt(spanne(l), spanne(l, True) + " netto")}</span></h2>'
                      f'<ul class="pr-liste pr-spalten">{zeilen}</ul>'
                      + (f'<p><a class="pr-mehr" href="{kat_url(bauform)}">Alle {len(l)} {e(mehrzahl)} ansehen</a></p>' if len(l) > 10 else "") + '</section>')
     inhalt = (f'<article class="pr-seite" data-feld="weiss"><nav class="pr-krumen" aria-label="Brotkrumen"><a href="/">Startseite</a> / Produkte</nav>'
@@ -732,11 +750,11 @@ def kategorieseite(bauform, l):
     mehrzahl = dict(BAUFORMEN)[bauform]
     titel, text = KATEGORIEN[bauform]
     l = sorted(l, key=lambda q: (min_preis(q), q["name"]))
-    zeilen = "".join(f'<li{sortierdaten(q)}><a href="{produkt_url(q)}"><span>{e(q["name"])}</span><span class="pr-zahl">{preis_ab_text(q)}</span></a></li>' for q in l)
+    zeilen = "".join(f'<li{sortierdaten(q)}><a href="{produkt_url(q)}"><span>{e(q["name"])}</span><span class="pr-zahl">{doppelt(preis_ab_text(q), preis_ab_text(q, True))}</span></a></li>' for q in l)
     frage = f"Ich suche {mehrzahl}. Welche passen für meine Anwendung?"
     inhalt = (f'<article class="pr-seite" data-feld="weiss"><nav class="pr-krumen" aria-label="Brotkrumen"><a href="/">Startseite</a> / '
               f'<a href="/produkte/">Produkte</a> / {e(mehrzahl)}</nav><h1>{e(titel)}</h1><p class="pr-kurz">{e(text)}</p>'
-              f'<p class="pr-kurz">{len(l)} Modelle, {spanne(l)} {"pro Stück inkl. MwSt." if PRIVAT else "netto pro Stück"}. Unsicher, welcher passt? '
+              f'<p class="pr-kurz">{len(l)} Modelle, {doppelt(spanne(l) + " pro Stück inkl. MwSt.", spanne(l, True) + " netto pro Stück")}. Unsicher, welcher passt? '
               f'<a href="/?frage={quote(frage)}#berater">Fragen Sie den Berater.</a></p>' + TITELBILD +
               f'<section>{sortierleiste(l)}<ul class="pr-liste pr-spalten" id="pr-modelle">{zeilen}</ul></section></article>')
     pfad = kat_url(bauform)[1:]
@@ -777,7 +795,7 @@ def versandseite():
                         for (preise, luft), laender in reihen)
     inhalt = (f'<article class="pr-seite" data-feld="weiss"><nav class="pr-krumen" aria-label="Brotkrumen"><a href="/">Startseite</a> / Versandkosten</nav>'
               f'<h1>Versandkosten</h1><p class="pr-kurz">Wir versenden mit GLS ab Pfungstadt. {"Für Privatkunden gelten die Beträge inkl. 19 % MwSt., für Firmen netto zzgl. MwSt." if PRIVAT else "Alle Versandkosten verstehen sich netto zzgl. MwSt."}</p>'
-              f'<section><h2>Deutschland</h2><p>Innerhalb Deutschlands berechnen wir pauschal <strong>{euro(vk(de))}</strong> {"inkl. MwSt. (" + euro(de) + " netto)" if PRIVAT else "netto"} pro Bestellung, '
+              f'<section><h2>Deutschland</h2><p>Innerhalb Deutschlands berechnen wir pauschal {doppelt("<strong>" + euro(vk(de)) + "</strong> inkl. MwSt.", "<strong>" + euro(de) + "</strong> netto")} pro Bestellung, '
               'unabhängig von Gewicht und Menge.</p></section>'
               + ('' if CFG.get("nur_eigene_produkte") else f'<section><h2>Mindermengenzuschlag</h2><p>Für Artikel, die wir über Partner beziehen, berechnen wir bei kleinem Warenwert '
               'einen Mindermengenzuschlag pro Bestellung (netto):</p><ul class="pr-punkte">'

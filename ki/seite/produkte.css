@@ -8,7 +8,7 @@
 .pr-seite h1 { font-size: var(--step-h2); line-height: 1.12; margin: 0 0 16px; }
 .pr-kurz { font-size: var(--step-lead); color: var(--muted); max-width: 60ch; }
 .pr-preis { font-size: 2rem; font-weight: 600; letter-spacing: -.02em; margin: 24px 0 4px; font-variant-numeric: tabular-nums; }
-.pr-preis span { display: block; font-size: var(--step-small); font-weight: 400; letter-spacing: 0; color: var(--muted); }
+.pr-preis .pr-preis-zusatz { display: block; font-size: var(--step-small); font-weight: 400; letter-spacing: 0; color: var(--muted); }
 .pr-aktionen { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0 16px; }
 .pr-notiz { font-size: var(--step-small); color: var(--muted); max-width: 70ch; }
 .pr-details { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); gap: 48px; margin-top: 64px; }

@@ -450,3 +450,15 @@ h3 { font-size: var(--step-h3); line-height: 1.25; }
 .wd-liste dd { margin: 0; }
 .wd-knoepfe { display: flex; flex-wrap: wrap; gap: 12px; }
 #wd-fertig { margin-top: 24px; padding: 20px 24px; background: #dcfce7; border-radius: var(--r); max-width: 560px; }
+
+/* Umschalter Privat | Firma: Preise brutto oder netto (Lenn, 01.12.2026) */
+html:not([data-ansicht="firma"]) .bf-n { display: none; }
+html[data-ansicht="firma"] .bf-b { display: none; }
+.bf-ansicht { display: inline-flex; border: 1px solid var(--linie); border-radius: 999px; padding: 2px; background: var(--weiss); flex: none; }
+.bf-ansicht button { font: inherit; font-size: 13px; font-weight: 600; border: 0; background: none; color: var(--muted); padding: 6px 12px; border-radius: 999px; cursor: pointer; }
+.bf-ansicht button[aria-pressed="true"] { background: var(--dunkel); color: var(--weiss); }
+.bf-ansicht button:focus-visible { outline: 2px solid var(--gelb-tief); outline-offset: 2px; }
+@media (max-width: 480px) {
+  .bf-kopf { gap: 12px; }
+  .bf-ansicht ~ .bf-knopf-kopf { display: none; }
+}

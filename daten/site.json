@@ -8,7 +8,8 @@
   "nur_feste_preise": true,
   "nur_eigene_produkte": true,
   "preiswaechter_an": false,
-  "privatkunden": false,
+  "privatkunden": true,
+  "lieferzeit": "innerhalb von 3 Werktagen nach Zahlungseingang",
   "bank": {
     "inhaber": "T&S Systemtechnik GmbH",
     "iban": "DE17 5084 0005 0610 6090 00"
